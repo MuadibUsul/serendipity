@@ -13,7 +13,9 @@ import process from "node:process";
 import { URL, fileURLToPath } from "node:url";
 
 import { formatProblems, loadConfig } from "@serendipity/config";
+import { NORTH_AMERICA_SEED_VENUES, seedLaunchVenues } from "../../packages/db/src/seed.ts";
 import { runner } from "node-pg-migrate";
+import pg from "pg";
 
 const DEFAULT_MIGRATIONS_DIR = fileURLToPath(new URL("../migrations", import.meta.url));
 
@@ -64,6 +66,17 @@ async function main() {
     },
   });
 
+  let seededVenues = null;
+  if (directionArg === "up" && process.env.SKIP_VENUE_SEED !== "true") {
+    const client = new pg.Client({ connectionString: loaded.config.database.url });
+    await client.connect();
+    try {
+      seededVenues = await seedLaunchVenues(client, NORTH_AMERICA_SEED_VENUES);
+    } finally {
+      await client.end();
+    }
+  }
+
   const names = applied.map((item) => item.name);
   process.stdout.write(
     `${JSON.stringify({
@@ -72,6 +85,7 @@ async function main() {
       direction: directionArg,
       appliedCount: names.length,
       migrations: names,
+      seededVenues,
     })}\n`,
   );
 }
