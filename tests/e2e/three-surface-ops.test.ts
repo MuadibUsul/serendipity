@@ -41,7 +41,7 @@ describe("3-surface live E2E incident, moderation & force-majeure operations jou
     const OPERATOR_BEARER = "op_prod_e2e_console_token_at_least_32_bytes_99";
     harness = await createFullStackHarness({
       env: "prod",
-      corsOrigins: ["https://app.serendip.app", "https://ops.serendip.app"],
+      corsOrigins: ["https://app.meetserendip.com", "https://ops.meetserendip.com"],
       operatorTokens: [OPERATOR_BEARER],
     });
     const h = harness;

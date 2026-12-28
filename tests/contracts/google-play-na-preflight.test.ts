@@ -172,7 +172,9 @@ describe("Round 6: Google Play Store & North America English-First Launch Prefli
     expect(easJson.build.production.android.buildType).toBe("app-bundle");
     expect(easJson.build.production.android.autoIncrement).toBe(true);
     expect(easJson.build.production.env["EXPO_PUBLIC_APP_ENV"]).toBe("production");
-    expect(easJson.build.production.env["EXPO_PUBLIC_API_URL"]).toBe("https://api.serendip.app");
+    expect(easJson.build.production.env["EXPO_PUBLIC_API_URL"]).toBe(
+      "https://api.meetserendip.com",
+    );
     expect(easJson.build.preview.android.buildType).toBe("apk");
     expect(easJson.submit.production.android.track).toBe("internal");
 
@@ -235,7 +237,7 @@ describe("Round 6: Google Play Store & North America English-First Launch Prefli
 
     const launchDoc = readFileSync(resolve(mobileRoot, "GOOGLE_PLAY_LAUNCH.md"), "utf8");
     expect(launchDoc).toContain("app.serendip.android");
-    expect(launchDoc).toContain("https://serendip.app/delete-account.html");
+    expect(launchDoc).toContain("https://meetserendip.com/delete-account.html");
     expect(launchDoc).toContain("18 and over");
     expect(launchDoc).toContain("com.google.android.gms.permission.AD_ID");
 
@@ -245,7 +247,7 @@ describe("Round 6: Google Play Store & North America English-First Launch Prefli
     const deleteHtml = readFileSync(deleteHtmlPath, "utf8");
     expect(CJK_RE.test(deleteHtml)).toBe(false);
     expect(deleteHtml).toContain('<html lang="en">');
-    expect(deleteHtml).toContain('href="https://serendip.app/delete-account.html"');
+    expect(deleteHtml).toContain('href="https://meetserendip.com/delete-account.html"');
     expect(deleteHtml).not.toMatch(/<style\b/i);
     expect(deleteHtml).not.toMatch(/\sstyle\s*=/i);
 
@@ -264,7 +266,7 @@ describe("Round 6: Google Play Store & North America English-First Launch Prefli
         expect(attrs).toContain('type="application/ld+json"');
         const ld = JSON.parse(body) as { "@type"?: string; url?: string };
         expect(ld["@type"]).toBe("WebPage");
-        expect(ld.url).toBe("https://serendip.app/delete-account.html");
+        expect(ld.url).toBe("https://meetserendip.com/delete-account.html");
         sawJsonLd = true;
       }
     }
@@ -357,7 +359,7 @@ describe("Round 6: Google Play Store & North America English-First Launch Prefli
       expect(skillRes.body).toContain('"city": "US_SV"');
       expect(skillRes.body).toContain('"currency": "USD"');
 
-      const mobile = createHttpApi("https://api.serendip.app", {
+      const mobile = createHttpApi("https://api.meetserendip.com", {
         production: true,
         fetchImpl: toMobileFetch(h.fetchImpl),
       });
@@ -454,7 +456,7 @@ describe("Round 6: Google Play Store & North America English-First Launch Prefli
       // AdminApiClient surfaces pure English 403 message when a non-operator C-end token hits /v1/admin/*
       const nowMs = h.now().getTime();
       const admin = new AdminApiClient({
-        getBaseUrl: () => "https://api.serendip.app",
+        getBaseUrl: () => "https://api.meetserendip.com",
         getSession: () => ({
           operatorId: naClaim.session.userId,
           mode: "api_otp",
@@ -520,7 +522,7 @@ describe("Round 6: Google Play Store & North America English-First Launch Prefli
     // End-to-end HTTP -> createHttpApi asymmetric Spy-Craft MeetingBrief parity + zero free-text leakage
     const h = await createFullStackHarness({ env: "prod", paidBookingEnabled: false });
     try {
-      const mobile = createHttpApi("https://api.serendip.app", {
+      const mobile = createHttpApi("https://api.meetserendip.com", {
         production: true,
         fetchImpl: toMobileFetch(h.fetchImpl),
       });
@@ -621,7 +623,7 @@ describe("Round 6: Google Play Store & North America English-First Launch Prefli
         "postgresql://serendipity_app:Str0ng-Pr0d-Pass!@pg.prod.serendip.internal:5432/serendipity_prod?sslmode=verify-full",
       SECRET_STORE: "aws-sm://us-west-1/serendip-prod",
       AUTH_SECRET: "xK9#vP2$mN7qR5wZ1!bL8yT4jF6cH3gA_ColdStart",
-      CORS_ORIGINS: "https://serendip.app,https://app.serendip.app",
+      CORS_ORIGINS: "https://meetserendip.com,https://app.meetserendip.com",
       FEATURE_REQUIRE_KYC: "false",
       FEATURE_PAID_BOOKING: "false",
       FEATURE_A2A_NEGOTIATION: "true",

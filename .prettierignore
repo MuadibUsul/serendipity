@@ -3,5 +3,8 @@ dist/
 coverage/
 package-lock.json
 .expo/
+apps/mobile/android/
+apps/mobile/ios/
 website/
 infra/dist/
+infra/docker/Caddyfile.prod

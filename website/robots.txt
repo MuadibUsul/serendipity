@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /healthz
 
-Sitemap: https://serendip.app/sitemap.xml
+Sitemap: https://meetserendip.com/sitemap.xml

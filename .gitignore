@@ -7,8 +7,15 @@ coverage/
 !.env.example
 !.env.*.example
 .expo/
+apps/mobile/android/
+apps/mobile/ios/
 infra/dist/
 backups/
+*.jks
+*.keystore
+*.p12
+*.aab
+*.apk
 *.dump
 *.tar
 *.tar.gz

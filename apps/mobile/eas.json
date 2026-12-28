@@ -26,7 +26,7 @@
       },
       "env": {
         "EXPO_PUBLIC_APP_ENV": "preview",
-        "EXPO_PUBLIC_API_URL": "https://api-staging.serendip.app"
+        "EXPO_PUBLIC_API_URL": "https://api-staging.meetserendip.com"
       }
     },
     "testflight": {
@@ -58,7 +58,7 @@
       },
       "env": {
         "EXPO_PUBLIC_APP_ENV": "production",
-        "EXPO_PUBLIC_API_URL": "https://api.serendip.app"
+        "EXPO_PUBLIC_API_URL": "https://api.meetserendip.com"
       }
     }
   },

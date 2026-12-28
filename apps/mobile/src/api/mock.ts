@@ -615,7 +615,7 @@ export function createMockApi(options: MockOptions = {}): Api {
       return wait({
         pairCode,
         expiresAt: "2026-12-31T23:59:59Z",
-        command: `Read https://api.serendip.app/v1/agent/skill.md?pair_code=${pairCode} and onboard me to Serendip`,
+        command: `Read https://api.meetserendip.com/v1/agent/skill.md?pair_code=${pairCode} and onboard me to Serendip`,
       });
     },
     pollAgentPair: (pairCode): Promise<AgentPairPollResult> => {

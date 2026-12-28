@@ -50,7 +50,7 @@ describe("Staff / Admin RBAC red-team, PII airgap, push lock-screen privacy & Id
 
     harness = await createFullStackHarness({
       env: "prod",
-      corsOrigins: ["https://ops.serendip.app"],
+      corsOrigins: ["https://ops.meetserendip.com"],
       adminUserIds: staffAllowlist,
       operatorTokens: [OPERATOR_TOKEN],
     });
@@ -66,7 +66,7 @@ describe("Staff / Admin RBAC red-team, PII airgap, push lock-screen privacy & Id
     await h.close();
     harness = await createFullStackHarness({
       env: "prod",
-      corsOrigins: ["https://ops.serendip.app"],
+      corsOrigins: ["https://ops.meetserendip.com"],
       fixedOtpCode: "314159",
       operatorTokens: [OPERATOR_TOKEN],
     });
@@ -262,7 +262,7 @@ describe("Staff / Admin RBAC red-team, PII airgap, push lock-screen privacy & Id
         "postgresql://serendipity_app:Str0ng-Pr0d-Pass!@pg.prod.example.internal:5432/serendipity_prod?sslmode=verify-full",
       SECRET_STORE: "aws-sm://cn-south-1/serendipity-prod",
       AUTH_SECRET: "xK9#vP2$mN7qR5wZ1!bL8yT4jF6cH3gA",
-      CORS_ORIGINS: "https://ops.serendip.app",
+      CORS_ORIGINS: "https://ops.meetserendip.com",
       SMS_PROVIDER_URL: "https://sms.prod.example.internal/v1/otp",
       SMS_PROVIDER_KEY: "sms-key-123",
       IDENTITY_PROVIDER_URL: "https://kyc.prod.example.internal/v1",

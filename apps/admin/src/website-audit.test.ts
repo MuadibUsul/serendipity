@@ -30,14 +30,14 @@ describe("website/ production readiness & CSP/SEO/RFC standards compliance", () 
     expect(existsSync(resolve(WEBSITE_DIR, "serendip-landing-deploy.zip"))).toBe(false);
 
     const robots = readFileSync(resolve(WEBSITE_DIR, "robots.txt"), "utf8");
-    expect(robots).toContain("Sitemap: https://serendip.app/sitemap.xml");
+    expect(robots).toContain("Sitemap: https://meetserendip.com/sitemap.xml");
 
     const sitemap = readFileSync(resolve(WEBSITE_DIR, "sitemap.xml"), "utf8");
-    expect(sitemap).toContain("https://serendip.app/");
-    expect(sitemap).toContain("https://serendip.app/privacy.html");
-    expect(sitemap).toContain("https://serendip.app/terms.html");
-    expect(sitemap).toContain("https://serendip.app/support.html");
-    expect(sitemap).toContain("https://serendip.app/delete-account.html");
+    expect(sitemap).toContain("https://meetserendip.com/");
+    expect(sitemap).toContain("https://meetserendip.com/privacy.html");
+    expect(sitemap).toContain("https://meetserendip.com/terms.html");
+    expect(sitemap).toContain("https://meetserendip.com/support.html");
+    expect(sitemap).toContain("https://meetserendip.com/delete-account.html");
 
     const manifestRaw = readFileSync(resolve(WEBSITE_DIR, "manifest.webmanifest"), "utf8");
     const manifest = JSON.parse(manifestRaw) as Record<string, unknown>;
@@ -46,9 +46,9 @@ describe("website/ production readiness & CSP/SEO/RFC standards compliance", () 
     expect(manifest["theme_color"]).toBe("#fff7f8");
 
     const securityTxt = readFileSync(resolve(WEBSITE_DIR, ".well-known/security.txt"), "utf8");
-    expect(securityTxt).toContain("Contact: mailto:security@serendip.app");
+    expect(securityTxt).toContain("Contact: mailto:security@meetserendip.com");
     expect(securityTxt).toContain("Expires:");
-    expect(securityTxt).toContain("Canonical: https://serendip.app/.well-known/security.txt");
+    expect(securityTxt).toContain("Canonical: https://meetserendip.com/.well-known/security.txt");
 
     const css = readFileSync(resolve(WEBSITE_DIR, "styles.css"), "utf8");
     expect(css).toContain("@media print");
@@ -73,7 +73,7 @@ describe("website/ production readiness & CSP/SEO/RFC standards compliance", () 
     const deleteAccountHtml = readFileSync(resolve(WEBSITE_DIR, "delete-account.html"), "utf8");
     expect(deleteAccountHtml).toContain("Option A");
     expect(deleteAccountHtml).toContain("Option B");
-    expect(deleteAccountHtml).toContain("privacy@serendip.app");
+    expect(deleteAccountHtml).toContain("privacy@meetserendip.com");
     expect(deleteAccountHtml).toContain("app.users");
     expect(deleteAccountHtml).toContain("profile_versions");
     expect(deleteAccountHtml).toContain("agent_memories");
@@ -106,7 +106,7 @@ describe("website/ production readiness & CSP/SEO/RFC standards compliance", () 
         "/manifest.webmanifest",
       );
       expect(doc.querySelector('link[rel="canonical"]')?.getAttribute("href")).toMatch(
-        /^https:\/\/serendip\.app\//,
+        /^https:\/\/meetserendip\.com\//,
       );
 
       // Strict CSP hygiene: zero inline <style> blocks, zero inline style="", zero executable inline <script>

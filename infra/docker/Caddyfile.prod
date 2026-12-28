@@ -1,0 +1,27 @@
+# Production Caddy reverse proxy for meetserendip.com
+# Place at /etc/caddy/Caddyfile on the VPS (ports 80 & 443 open).
+# Automatically provisions & renews Let's Encrypt / ZeroSSL TLS certificates.
+
+www.meetserendip.com {
+  redir https://meetserendip.com{uri} permanent
+}
+
+meetserendip.com {
+  encode zstd gzip
+  reverse_proxy 127.0.0.1:8082
+}
+
+api.meetserendip.com {
+  encode zstd gzip
+
+  # Never expose internal Prometheus metrics publicly
+  @metrics path /metrics /metrics/*
+  respond @metrics 404
+
+  reverse_proxy 127.0.0.1:4000
+}
+
+ops.meetserendip.com {
+  encode zstd gzip
+  reverse_proxy 127.0.0.1:8083
+}

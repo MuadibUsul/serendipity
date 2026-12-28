@@ -31,7 +31,7 @@ npm run ios:testflight
 - **`testflight` 模式（开箱即用真机预览 + 无缝切换线上后端）**：
   - `eas.json` 的 `testflight` 配置支持显式真机交互预览开关（`EXPO_PUBLIC_APP_ENV="testflight"` + `EXPO_PUBLIC_TESTFLIGHT_DEMO="true"`，`EXPO_PUBLIC_MOCK_STATE="booked"`）。
   - 在 iPhone TestFlight 安装打开后，可通过一键 AI 配对、粘贴 ChatGPT/Claude JSON，或通过 `Other ways to connect -> Sign in with phone` 输入测试手机号与演示验证码 **`000000`** 完整体验：AI 接入、静默寻找状态、公共书店咖啡馆邀约与见面暗号、到店 6 位签到码核销、会后 5 秒微反馈、双向交换联系方式及隐私授权中心。
-  - **一旦后端 HTTPS 域名部署上线**：只需在 `apps/mobile/eas.json` 的 `build.testflight.env` 中设置 `"EXPO_PUBLIC_API_URL": "https://api.serendip.app"`（或通过 `eas env:create` 注入），`EXPO_PUBLIC_API_URL` 会自动优先生效并强制校验公网 `https://`，直连真实后端服务。
+  - **一旦后端 HTTPS 域名部署上线**：只需在 `apps/mobile/eas.json` 的 `build.testflight.env` 中设置 `"EXPO_PUBLIC_API_URL": "https://api.meetserendip.com"`（或通过 `eas env:create` 注入），`EXPO_PUBLIC_API_URL` 会自动优先生效并强制校验公网 `https://`，直连真实后端服务。
 - **`production` 模式（App Store 正式上架零 Mock 铁律）**：
   - `EXPO_PUBLIC_APP_ENV="production"` 永远强制要求公网 `https://` `EXPO_PUBLIC_API_URL`，**100% 忽略并阻断** `EXPO_PUBLIC_TESTFLIGHT_DEMO`、`EXPO_PUBLIC_ALLOW_SANDBOX`、`localhost`、内网 IP 与任何本地 Mock 回退。
 
@@ -65,7 +65,7 @@ npm run ios:testflight
    - 年龄分级：**17+（约会与社交类应用硬性要求）**；
    - 隐私营养标签（Privacy Nutrition Labels）：手机号（可选账号认证）、粗略位置（仅门店推荐与到店核销；**零音频/麦克风采集**）；
    - **审核专用测试账号**：在「App Review 备注」中附上 `Other ways to connect -> Enter claim code` 审核认领码或测试手机号 `+1 (415) 555-2671` 与固定验证码说明；
-   - 隐私政策 URL（`https://serendip.app/privacy.html`）、用户协议 URL（`https://serendip.app/terms.html`）与技术支持 URL（`https://serendip.app/support.html`）。
+   - 隐私政策 URL（`https://meetserendip.com/privacy.html`）、用户协议 URL（`https://meetserendip.com/terms.html`）与技术支持 URL（`https://meetserendip.com/support.html`）。
 
 ---
 
@@ -79,12 +79,12 @@ npm run check
 cd apps/mobile
 npm run ios:testflight
 
-# 3. iOS App Store 正式生产包（须确保 https://api.serendip.app 已上线）
+# 3. iOS App Store 正式生产包（须确保 https://api.meetserendip.com 已上线）
 eas build --platform ios --profile production --auto-submit
 
 # 4. Android Google Play (AAB) 正式包构建
 npm run android:play
 
 # 5. Web 端静态资源导出
-$env:EXPO_PUBLIC_APP_ENV="production"; $env:EXPO_PUBLIC_API_URL="https://api.serendip.app"; npm run export:web
+$env:EXPO_PUBLIC_APP_ENV="production"; $env:EXPO_PUBLIC_API_URL="https://api.meetserendip.com"; npm run export:web
 ```

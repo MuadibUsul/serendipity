@@ -40,7 +40,7 @@ function resolvePublicOrigin(request: FastifyRequest): string {
   const hostHeader = Array.isArray(rawHost) ? rawHost[0] : rawHost;
   const hostCandidate =
     typeof hostHeader === "string" ? (hostHeader.split(",")[0]?.trim() ?? "") : "";
-  const host = SAFE_HOST_RE.test(hostCandidate) ? hostCandidate : "api.serendip.app";
+  const host = SAFE_HOST_RE.test(hostCandidate) ? hostCandidate : "api.meetserendip.com";
 
   return `${proto}://${host}`;
 }

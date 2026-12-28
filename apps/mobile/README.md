@@ -13,7 +13,7 @@ EXPO_PUBLIC_MOCK_STATE=booked npm run start --workspace @serendipity/mobile
 EXPO_PUBLIC_API_URL=http://127.0.0.1:4000 npm run start --workspace @serendipity/mobile
 
 # Production static web export (requires HTTPS API URL; mock fallback is disabled in production)
-EXPO_PUBLIC_APP_ENV=production EXPO_PUBLIC_API_URL=https://api.serendip.app npm run export:web --workspace @serendipity/mobile
+EXPO_PUBLIC_APP_ENV=production EXPO_PUBLIC_API_URL=https://api.meetserendip.com npm run export:web --workspace @serendipity/mobile
 
 # Typecheck
 npm run typecheck --workspace @serendipity/mobile

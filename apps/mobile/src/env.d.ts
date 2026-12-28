@@ -10,7 +10,7 @@ declare namespace NodeJS {
     readonly EXPO_PUBLIC_MOCK_STATE?: string;
     /** Milliseconds the mock waits before each answer, to see loading states (development or explicit TestFlight demo only). */
     readonly EXPO_PUBLIC_MOCK_LATENCY_MS?: string;
-    /** The API base URL (production: https://api.serendip.app; dev: http://127.0.0.1:4000). */
+    /** The API base URL (production: https://api.meetserendip.com; dev: http://127.0.0.1:4000). */
     readonly EXPO_PUBLIC_API_URL?: string;
     /** Opt-in flag ("true") allowing sandbox payment/KYC completion shortcuts in non-production builds. */
     readonly EXPO_PUBLIC_ALLOW_SANDBOX?: string;

@@ -136,7 +136,7 @@ See the full step-by-step checklist, required environment variables, health prob
 procedures in [`docs/runbooks/production-go-live.md`](docs/runbooks/production-go-live.md), Google
 Play Store `.aab` release & Data Safety submission steps in
 [`apps/mobile/GOOGLE_PLAY_LAUNCH.md`](apps/mobile/GOOGLE_PLAY_LAUNCH.md) (with mandatory public web
-account deletion URL `https://serendip.app/delete-account.html` in
+account deletion URL `https://meetserendip.com/delete-account.html` in
 [`website/delete-account.html`](website/delete-account.html)), and iOS submission notes in
 [`apps/mobile/APP_STORE_LAUNCH.md`](apps/mobile/APP_STORE_LAUNCH.md).
 

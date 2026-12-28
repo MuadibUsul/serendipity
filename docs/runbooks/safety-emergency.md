@@ -26,7 +26,7 @@ The platform never issues a permanent human verdict automatically. Automated saf
 ### On-Call SLA: Decide Within **2 Hours**
 
 1. Authenticate into the **Serendip Operations & Trust Console** (`@serendipity/admin`) using either a registered staff phone (`user_id` listed in `ADMIN_USER_IDS`) or a rotated break-glass bearer token (`ADMIN_OPERATOR_TOKENS >= 32 bytes`), verified live via `GET /v1/admin/me`. Open the oldest `open` P0 ticket in the **Trust & Safety Queue** (`GET /v1/admin/reports`, pseudonymous `usr_<10hex>` references only).
-2. Review the report category, date/venue context, and reporter details. Request clarification from the reporter **only** through official Serendip support channels (`support@serendip.app` or in-app ticket)—never from a personal phone or personal email.
+2. Review the report category, date/venue context, and reporter details. Request clarification from the reporter **only** through official Serendip support channels (`support@meetserendip.com` or in-app ticket)—never from a personal phone or personal email.
 3. Execute an audited decision via `POST /v1/admin/reports/:id/resolve` (requires mandatory operator audit reason of **8–500 characters** + double-action confirmation for critical actions):
    - `uphold` / `suspend` — credible high-risk violation. Transitions report to `actioned`, suspends the reported account (revokes sessions, blocks sign-in and chat), and sets the reporter's status view (`GET /v1/me/reports`) to `handled`.
    - `under_review` — requires corroboration before final verdict. Keeps report `open` with `review_stage: "under_review"` while enforcing an active protective match hold on the subject.
@@ -47,13 +47,13 @@ The platform never issues a permanent human verdict automatically. Automated saf
 
 ## 4. Appeals & Two-Person Separation of Duties
 
-A suspended user cannot sign into the app and submits appeals via `support@serendip.app`.
+A suspended user cannot sign into the app and submits appeals via `support@meetserendip.com`.
 
 1. Log the user's written statement verbatim in the appeal record (`recordAppeal`).
 2. **Separation of Duties:** A **different** Trust & Safety reviewer from the operator who issued the initial suspension must decide within **7 days**:
    - `upheld` — suspension remains active.
    - `overturned` — transitions report to `overturned` and restores the account to `active` (unless an independent suspension from another report still stands).
-3. Notify the appellant of the outcome (`upheld` or `overturned`) via `support@serendip.app`.
+3. Notify the appellant of the outcome (`upheld` or `overturned`) via `support@meetserendip.com`.
 
 ---
 

@@ -80,11 +80,11 @@ describe("apps/admin production configuration & URL hardening", () => {
   });
 
   it("defaults to relative /api proxy and strips loopback links on deployed HTTPS origins", () => {
-    const prodLoc = { protocol: "https:", hostname: "ops.serendip.app" };
+    const prodLoc = { protocol: "https:", hostname: "ops.meetserendip.com" };
     const cfg = resolveAdminConfig(
       {
         VITE_API_BASE_URL: "http://127.0.0.1:4000",
-        VITE_PUBLIC_WEB_URL: "https://serendip.app",
+        VITE_PUBLIC_WEB_URL: "https://meetserendip.com",
         VITE_MOBILE_PREVIEW_URL: "http://127.0.0.1:8081",
       },
       prodLoc,
@@ -93,20 +93,20 @@ describe("apps/admin production configuration & URL hardening", () => {
     expect(cfg.appEnv).toBe("prod");
     expect(cfg.isLoopbackHost).toBe(false);
     expect(cfg.apiBaseUrl).toBe("/api");
-    expect(cfg.publicWebsiteUrl).toBe("https://serendip.app/");
+    expect(cfg.publicWebsiteUrl).toBe("https://meetserendip.com/");
     expect(cfg.mobilePreviewUrl).toBeNull();
   });
 
   it("blocks plaintext http:// and embedded credentials when running over HTTPS", () => {
-    const prodLoc = { protocol: "https:", hostname: "ops.serendip.app" };
+    const prodLoc = { protocol: "https:", hostname: "ops.meetserendip.com" };
     expect(validateApiBaseUrl("/api/", prodLoc)).toEqual({ ok: true, normalized: "/api" });
-    expect(validateApiBaseUrl("https://api.serendip.app/", prodLoc)).toEqual({
+    expect(validateApiBaseUrl("https://api.meetserendip.com/", prodLoc)).toEqual({
       ok: true,
-      normalized: "https://api.serendip.app",
+      normalized: "https://api.meetserendip.com",
     });
-    expect(validateApiBaseUrl("http://api.serendip.app", prodLoc).ok).toBe(false);
+    expect(validateApiBaseUrl("http://api.meetserendip.com", prodLoc).ok).toBe(false);
     expect(validateApiBaseUrl("//evil.example.com/api", prodLoc).ok).toBe(false);
-    expect(validateApiBaseUrl("https://user:pass@api.serendip.app", prodLoc).ok).toBe(false);
+    expect(validateApiBaseUrl("https://user:pass@api.meetserendip.com", prodLoc).ok).toBe(false);
   });
 });
 
@@ -592,7 +592,7 @@ describe("apps/admin live RBAC hydration, keyboard shortcuts, auto-refresh & XSS
 
     const controller = initAdminConsole({
       fetchImpl: mockFetch,
-      locationOverride: { protocol: "https:", hostname: "ops.serendip.app" },
+      locationOverride: { protocol: "https:", hostname: "ops.meetserendip.com" },
       envOverride: { VITE_APP_ENV: "prod" },
       autoRefreshIntervalMs: 1_000,
     });

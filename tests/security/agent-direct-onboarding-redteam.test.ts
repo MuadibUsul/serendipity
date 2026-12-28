@@ -29,16 +29,16 @@ describe("Round 5: /v1/agent/* Direct AI-Agent Onboarding, Pairing & Least-Privi
         url: "/v1/agent/skill.md?pair_code=k9m-4x2",
         headers: {
           "x-forwarded-proto": "https",
-          "x-forwarded-host": "api.serendip.app",
+          "x-forwarded-host": "api.meetserendip.com",
         },
       });
       expect(res.statusCode).toBe(200);
       expect(res.headers["content-type"]).toContain("text/markdown");
       expect(res.headers["cache-control"]).toBe("no-store");
-      expect(res.body).toContain("https://api.serendip.app/v1/agent/pair/K9M4X2/complete");
+      expect(res.body).toContain("https://api.meetserendip.com/v1/agent/pair/K9M4X2/complete");
       expect(res.body).toContain("Privacy Law");
 
-      // Host / Proto header smuggling attempt falls back safely to http://api.serendip.app
+      // Host / Proto header smuggling attempt falls back safely to http://api.meetserendip.com
       const hostile = await h.api.app.inject({
         method: "GET",
         url: "/v1/agent/skill.md",
@@ -50,7 +50,7 @@ describe("Round 5: /v1/agent/* Direct AI-Agent Onboarding, Pairing & Least-Privi
       expect(hostile.statusCode).toBe(200);
       expect(hostile.body).not.toContain("javascript://");
       expect(hostile.body).not.toContain("evil.attacker.invalid");
-      expect(hostile.body).toContain("http://api.serendip.app/v1/agent/register");
+      expect(hostile.body).toContain("http://api.meetserendip.com/v1/agent/register");
     } finally {
       await h.close();
     }
@@ -121,7 +121,7 @@ describe("Round 5: /v1/agent/* Direct AI-Agent Onboarding, Pairing & Least-Privi
       expect(h.agentMemory.peekPosterior(reg.user_id)).not.toBeNull();
 
       // Mobile claims hyphenated lowercase code without SMS OTP and enters active matching immediately
-      const mobile = createHttpApi("https://api.serendip.app", {
+      const mobile = createHttpApi("https://api.meetserendip.com", {
         production: true,
         fetchImpl: toMobileFetch(h.fetchImpl),
       });
@@ -175,7 +175,7 @@ describe("Round 5: /v1/agent/* Direct AI-Agent Onboarding, Pairing & Least-Privi
       rateLimit: { max: 300, windowMs: 60_000 },
     });
     try {
-      const mobile = createHttpApi("https://api.serendip.app", {
+      const mobile = createHttpApi("https://api.meetserendip.com", {
         production: true,
         fetchImpl: toMobileFetch(h.fetchImpl),
       });

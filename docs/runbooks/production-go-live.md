@@ -71,7 +71,7 @@ Copy [`infra/environments/.env.prod.example`](../../infra/environments/.env.prod
 ### Public Website Store URLs & Google Play Account Deletion URL (`website/`)
 
 - Before building `serendipity-website:<tag>`, set verified HTTPS store links in [`website/site-config.js`](../../website/site-config.js) (`play.google.com`, `apps.apple.com`, or `testflight.apple.com` only). Leave empty (`""`) during phased invitation rollout to render honest "Rolling out" controls.
-- **Google Play Console -> Data Safety -> Account Deletion URL:** Enter `https://serendip.app/delete-account.html` (served from [`website/delete-account.html`](../../website/delete-account.html)). See [`apps/mobile/GOOGLE_PLAY_LAUNCH.md`](../../apps/mobile/GOOGLE_PLAY_LAUNCH.md) for the complete `.aab` EAS build, Data Safety questionnaire, and Play Console submission checklist.
+- **Google Play Console -> Data Safety -> Account Deletion URL:** Enter `https://meetserendip.com/delete-account.html` (served from [`website/delete-account.html`](../../website/delete-account.html)). See [`apps/mobile/GOOGLE_PLAY_LAUNCH.md`](../../apps/mobile/GOOGLE_PLAY_LAUNCH.md) for the complete `.aab` EAS build, Data Safety questionnaire, and Play Console submission checklist.
 
 ---
 
@@ -141,11 +141,11 @@ What `deploy-prebuilt-remote.sh` performs automatically:
 
 All containers bind exclusively to `127.0.0.1` on the VPS host:
 
-- `https://serendip.app` -> `http://127.0.0.1:8082` (`website`)
-- `https://ops.serendip.app` -> `http://127.0.0.1:8083` (`admin`, which internally proxies `/api/*` -> `http://api:4000/*`)
-- `https://api.serendip.app` -> `http://127.0.0.1:4000` (`api`)
+- `https://meetserendip.com` -> `http://127.0.0.1:8082` (`website`)
+- `https://ops.meetserendip.com` -> `http://127.0.0.1:8083` (`admin`, which internally proxies `/api/*` -> `http://api:4000/*`)
+- `https://api.meetserendip.com` -> `http://127.0.0.1:4000` (`api`)
 
-**Mandatory Edge Proxy Rule:** Block external access to `/metrics` on `api.serendip.app` at the host TLS reverse proxy (`location = /metrics { return 404; }`). Prometheus scrapes `http://api:4000/metrics` internally over the `app_edge` Docker network.
+**Mandatory Edge Proxy Rule:** Block external access to `/metrics` on `api.meetserendip.com` at the host TLS reverse proxy (`location = /metrics { return 404; }`). Prometheus scrapes `http://api:4000/metrics` internally over the `app_edge` Docker network.
 
 ---
 

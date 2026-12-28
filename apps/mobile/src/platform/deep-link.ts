@@ -11,7 +11,12 @@ const ALLOWED_SCHEMES = new Set([
   "http:",
 ]);
 
-const ALLOWED_WEB_HOSTS = new Set(["serendip.app", "www.serendip.app", "localhost", "127.0.0.1"]);
+const ALLOWED_WEB_HOSTS = new Set([
+  "meetserendip.com",
+  "www.meetserendip.com",
+  "localhost",
+  "127.0.0.1",
+]);
 
 function asTab(segment: string | undefined): Tab | null {
   if (segment === undefined) return null;
@@ -21,7 +26,7 @@ function asTab(segment: string | undefined): Tab | null {
 
 /**
  * Parses an incoming deep link or universal link (`serendip://dates`,
- * `serendip:///relationships`, `https://serendip.app/me`, etc.) into a shell
+ * `serendip:///relationships`, `https://meetserendip.com/me`, etc.) into a shell
  * `Tab`, or `null` when unrecognized or malformed.
  */
 export function parseDeepLinkTab(rawUrl: string | null | undefined): Tab | null {

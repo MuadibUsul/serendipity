@@ -13,8 +13,8 @@ describe("parseDeepLinkTab", () => {
     ["serendip:///relationships?from=push", "relationships"],
     ["app.serendip.ios://dates", "dates"],
     ["app.serendip.android://me", "me"],
-    ["https://serendip.app/dates", "dates"],
-    ["https://www.serendip.app/app/relationships", "relationships"],
+    ["https://meetserendip.com/dates", "dates"],
+    ["https://www.meetserendip.com/app/relationships", "relationships"],
   ] as const)("maps %s to tab %s", (url, expected) => {
     expect(parseDeepLinkTab(url)).toBe(expected);
   });
@@ -28,7 +28,7 @@ describe("parseDeepLinkTab", () => {
     "serendip://unknown",
     "javascript:alert(1)",
     "https://evil.example.com/dates",
-    "mailto:support@serendip.app",
+    "mailto:support@meetserendip.com",
   ])("returns null for unrecognized or untrusted URL %j", (bad) => {
     expect(parseDeepLinkTab(bad)).toBeNull();
   });

@@ -87,13 +87,13 @@ describe("createHttpAuth", () => {
   it("catches network rejections cleanly as unavailable", async () => {
     const failingFetch: Fetch = () => Promise.reject(new TypeError("Failed to fetch"));
     expect(
-      await createHttpAuth("https://api.serendip.app", failingFetch).requestCode("13800000000"),
+      await createHttpAuth("https://api.meetserendip.com", failingFetch).requestCode("13800000000"),
     ).toEqual({
       ok: false,
       problem: "unavailable",
     });
     expect(
-      await createHttpAuth("https://api.serendip.app", failingFetch).signIn(
+      await createHttpAuth("https://api.meetserendip.com", failingFetch).signIn(
         "13800000000",
         "123456",
       ),
@@ -116,7 +116,7 @@ describe("resolveApiRuntimeConfig & production safety", () => {
   });
 
   it.each([
-    "http://api.serendip.app",
+    "http://api.meetserendip.com",
     "https://localhost:4000",
     "https://127.0.0.1:4000",
     "https://0.0.0.0:4000",
@@ -138,7 +138,7 @@ describe("resolveApiRuntimeConfig & production safety", () => {
     const cfg = resolveApiRuntimeConfig(
       {
         EXPO_PUBLIC_APP_ENV: "production",
-        EXPO_PUBLIC_API_URL: "https://api.serendip.app/",
+        EXPO_PUBLIC_API_URL: "https://api.meetserendip.com/",
         EXPO_PUBLIC_ALLOW_SANDBOX: "true",
       },
       false,
@@ -146,7 +146,7 @@ describe("resolveApiRuntimeConfig & production safety", () => {
     expect(cfg).toEqual({
       kind: "http",
       appEnv: "production",
-      apiUrl: "https://api.serendip.app",
+      apiUrl: "https://api.meetserendip.com",
       allowSandbox: false,
     });
     if (cfg.kind !== "http") throw new Error("expected http runtime config");
@@ -189,7 +189,7 @@ describe("resolveApiRuntimeConfig & production safety", () => {
       {
         EXPO_PUBLIC_APP_ENV: "testflight",
         EXPO_PUBLIC_TESTFLIGHT_DEMO: "true",
-        EXPO_PUBLIC_API_URL: "https://api.serendip.app/",
+        EXPO_PUBLIC_API_URL: "https://api.meetserendip.com/",
         EXPO_PUBLIC_ALLOW_SANDBOX: "true",
       },
       false,
@@ -197,7 +197,7 @@ describe("resolveApiRuntimeConfig & production safety", () => {
     expect(liveCfg).toEqual({
       kind: "http",
       appEnv: "testflight",
-      apiUrl: "https://api.serendip.app",
+      apiUrl: "https://api.meetserendip.com",
       allowSandbox: true,
     });
 
@@ -254,7 +254,7 @@ describe("createHttpApi resilience & contract parity", () => {
       date_state: "CONFIRMED",
       status: "confirmed",
     });
-    const api = createHttpApi("https://api.serendip.app", { fetchImpl: impl });
+    const api = createHttpApi("https://api.meetserendip.com", { fetchImpl: impl });
     expect((await api.home(INITIAL_SESSION)).upcoming?.meeting).toEqual(meeting);
     expect((await api.getDateStage?.(INITIAL_SESSION, "date"))?.meeting).toEqual(meeting);
   });
@@ -323,7 +323,7 @@ describe("createHttpApi resilience & contract parity", () => {
       });
     };
 
-    const api = createHttpApi("https://api.serendip.app", {
+    const api = createHttpApi("https://api.meetserendip.com", {
       fetchImpl: impl,
       production: true,
       retryDelayMs: 0,
@@ -365,7 +365,7 @@ describe("createHttpApi resilience & contract parity", () => {
       });
     };
 
-    const api = createHttpApi("https://api.serendip.app", {
+    const api = createHttpApi("https://api.meetserendip.com", {
       fetchImpl: impl,
       maxGetRetries: 0,
       onSessionUpdated: (s) => {
@@ -415,7 +415,7 @@ describe("createHttpApi resilience & contract parity", () => {
       });
     };
 
-    const api = createHttpApi("https://api.serendip.app", {
+    const api = createHttpApi("https://api.meetserendip.com", {
       fetchImpl: impl,
       maxGetRetries: 2,
       retryDelayMs: 1,
@@ -451,7 +451,7 @@ describe("createHttpApi resilience & contract parity", () => {
       return Promise.resolve({ status: 200, json: () => Promise.resolve(next) });
     };
 
-    const api = createHttpApi("https://api.serendip.app", { fetchImpl: impl });
+    const api = createHttpApi("https://api.meetserendip.com", { fetchImpl: impl });
 
     expect(await api.getContact?.(INITIAL_SESSION, "rel-1")).toEqual({
       status: "waiting_other",
@@ -557,7 +557,7 @@ describe("createHttpApi resilience & contract parity", () => {
       return Promise.resolve({ status: 404, json: () => Promise.resolve({}) });
     };
 
-    const api = createHttpApi("https://api.serendip.app", { fetchImpl: impl });
+    const api = createHttpApi("https://api.meetserendip.com", { fetchImpl: impl });
     const stage = await api.getDateStage?.(INITIAL_SESSION, "d-1");
     expect(stage).toEqual({
       dateId: "d-1",
@@ -690,7 +690,7 @@ describe("createHttpApi resilience & contract parity", () => {
       return Promise.resolve({ status: 404, json: () => Promise.resolve({}) });
     };
 
-    const api = createHttpApi("https://api.serendip.app", { fetchImpl: impl });
+    const api = createHttpApi("https://api.meetserendip.com", { fetchImpl: impl });
     expect(await api.requestCode("+14155552671")).toEqual({ ok: true });
     expect(calls[0]?.body).toEqual({ phone: "+14155552671" });
 
@@ -850,7 +850,7 @@ describe("createHttpApi resilience & contract parity", () => {
       return Promise.resolve({ status: 404, json: () => Promise.resolve({}) });
     };
 
-    const api = createHttpApi("https://api.serendip.app", { fetchImpl: impl });
+    const api = createHttpApi("https://api.meetserendip.com", { fetchImpl: impl });
     const home = await api.home(INITIAL_SESSION);
     expect(home.soulMirrorInsight).toBe("AI 长期记忆发现你在松弛留白的对话中更容易充电。");
     expect(home.upcoming?.chemistryArchetype).toBe("unexpected_soulmate");
@@ -899,9 +899,9 @@ describe("createHttpApi resilience & contract parity", () => {
             Promise.resolve({
               pair_code: "K9M4X2",
               expires_at: "2026-12-23T00:00:00Z",
-              skill_url: "https://api.serendip.app/v1/agent/skill.md?pair_code=K9M4X2",
+              skill_url: "https://api.meetserendip.com/v1/agent/skill.md?pair_code=K9M4X2",
               command:
-                "Read https://api.serendip.app/v1/agent/skill.md?pair_code=K9M4X2 and onboard me to Serendip",
+                "Read https://api.meetserendip.com/v1/agent/skill.md?pair_code=K9M4X2 and onboard me to Serendip",
             }),
         });
       }
@@ -964,13 +964,13 @@ describe("createHttpApi resilience & contract parity", () => {
       return Promise.resolve({ status: 404, json: () => Promise.resolve({}) });
     };
 
-    const api = createHttpApi("https://api.serendip.app", { fetchImpl: impl });
+    const api = createHttpApi("https://api.meetserendip.com", { fetchImpl: impl });
     const started = await api.startAgentPair?.();
     expect(started).toEqual({
       pairCode: "K9M4X2",
       expiresAt: "2026-12-23T00:00:00Z",
       command:
-        "Read https://api.serendip.app/v1/agent/skill.md?pair_code=K9M4X2 and onboard me to Serendip",
+        "Read https://api.meetserendip.com/v1/agent/skill.md?pair_code=K9M4X2 and onboard me to Serendip",
     });
 
     expect(await api.pollAgentPair?.("k9m-4x2")).toEqual({
@@ -1135,7 +1135,7 @@ describe("createHttpApi resilience & contract parity", () => {
       return Promise.resolve({ status: 404, json: () => Promise.resolve({}) });
     };
 
-    const api = createHttpApi("https://api.serendip.app", { fetchImpl: impl });
+    const api = createHttpApi("https://api.meetserendip.com", { fetchImpl: impl });
     const bookedHome = await api.home(INITIAL_SESSION);
     expect(bookedHome.personalAura).toBe("alpine_sage");
     expect(bookedHome.upcoming?.pairedAura).toBe("terracotta_clay");

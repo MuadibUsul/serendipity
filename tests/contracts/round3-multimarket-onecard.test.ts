@@ -42,7 +42,7 @@ describe("Round 3 North America (+1 / USD) + China (+86 / CNY) + One Living Card
     harness = await createFullStackHarness({
       env: "prod",
       initialNow: new Date("2026-12-22T15:00:00Z"),
-      corsOrigins: ["https://app.serendip.app", "https://ops.serendip.app"],
+      corsOrigins: ["https://app.meetserendip.com", "https://ops.meetserendip.com"],
       operatorTokens: [OPERATOR_TOKEN],
     });
     const h = harness;

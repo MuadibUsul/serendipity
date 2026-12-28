@@ -291,11 +291,11 @@ describe("AgentController (/v1/agent/*)", () => {
     const skillRes = await running.app.inject({
       method: "GET",
       url: "/v1/agent/skill.md",
-      headers: { host: "api.serendip.app", "x-forwarded-proto": "https" },
+      headers: { host: "api.meetserendip.com", "x-forwarded-proto": "https" },
     });
     expect(skillRes.statusCode).toBe(200);
     expect(skillRes.headers["content-type"]).toContain("text/markdown");
-    expect(skillRes.body).toContain("https://api.serendip.app/v1/agent/register");
+    expect(skillRes.body).toContain("https://api.meetserendip.com/v1/agent/register");
     expect(skillRes.body).toContain('"city": "US_SV"');
     expect(skillRes.body).toContain('"currency": "USD"');
     expect(skillRes.body).toContain('"budget": 3500');

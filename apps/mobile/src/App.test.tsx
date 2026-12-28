@@ -679,7 +679,7 @@ describe("Deep links, offline banner, Android BackHandler & Safety coverage", ()
     fireEvent.click(screen.getByRole("button", { name: COMMON.close }));
 
     act(() => {
-      deepLinks.open("https://serendip.app/me");
+      deepLinks.open("https://meetserendip.com/me");
     });
     expect(await screen.findByRole("heading", { name: LIVING_CARD.settingsTitle })).toBeTruthy();
   });

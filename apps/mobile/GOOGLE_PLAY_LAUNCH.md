@@ -13,7 +13,7 @@ Run from `apps/mobile` (or from the repository root with `--workspace @serendipi
 npx eas-cli login
 
 # 2. Build the signed production Android App Bundle (.aab) for Google Play
-#    (auto-increments versionCode via remote EAS appVersionSource; points at https://api.serendip.app)
+#    (auto-increments versionCode via remote EAS appVersionSource; points at https://api.meetserendip.com)
 npm run android:play
 
 # 3. Upload the signed .aab directly to Google Play Console (Internal Testing track)
@@ -55,7 +55,7 @@ Use these exact answers in **Google Play Console -> Policy -> App content -> Dat
 - **Is all of the user data collected by your app encrypted in transit?** -> **Yes** (HTTPS / TLS 1.3 enforced in production; cleartext HTTP rejected by `normalizeApiBaseUrl`).
 - **Do you provide a way for users to request that their data be deleted?** -> **Yes**
   - **Delete account URL (Mandatory Web Account Deletion URL)**:
-    `https://serendip.app/delete-account.html`
+    `https://meetserendip.com/delete-account.html`
   - **In-app deletion path**: `Serendip -> ••• (Account) -> Privacy & data -> Delete account permanently` (immediately revokes all sessions and `sa_agent_*` tokens and queues full erasure).
 
 ### Step 2: Data Types Collected & Purpose
@@ -101,4 +101,4 @@ Paste the following into **Google Play Console -> App content -> App access -> A
 - **Option B — Instant 6-Character Claim Code**:
   1. Launch **Serendip** and tap **`Other ways to connect`**.
   2. Tap **`Enter claim code`**.
-  3. Enter reviewer claim code: `<PROVISIONED_6_CHAR_CLAIM_CODE>` (minted via `POST https://api.serendip.app/v1/agent/register`) and tap **`Claim & continue`**.
+  3. Enter reviewer claim code: `<PROVISIONED_6_CHAR_CLAIM_CODE>` (minted via `POST https://api.meetserendip.com/v1/agent/register`) and tap **`Claim & continue`**.

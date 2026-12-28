@@ -10,6 +10,8 @@ export default tseslint.config(
       "**/dist/",
       "**/coverage/",
       "**/.expo/",
+      "apps/mobile/android/",
+      "apps/mobile/ios/",
       "website/",
       "infra/dist/",
     ],

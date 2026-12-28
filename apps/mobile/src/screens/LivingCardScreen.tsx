@@ -343,7 +343,7 @@ export function LivingCardScreen({
     pairCode: "K9M4X2",
     expiresAt: "2026-12-31T23:59:59Z",
     command:
-      "Read https://api.serendip.app/v1/agent/skill.md?pair_code=K9M4X2 and onboard me to Serendip",
+      "Read https://api.meetserendip.com/v1/agent/skill.md?pair_code=K9M4X2 and onboard me to Serendip",
   });
   const [pairCopied, setPairCopied] = useState(false);
 
