@@ -11,7 +11,15 @@
  */
 import type { DateState } from "@serendipity/domain";
 
-import type { InvitationRecord } from "./record.js";
+import type { MeetingBrief } from "./meeting.js";
+
+import { isChemistryArchetype, isCuratedAuraId, isSafeVenueCategory } from "./record.js";
+import type {
+  ChemistryArchetype,
+  CuratedAuraId,
+  InvitationRecord,
+  SafeVenueCategory,
+} from "./record.js";
 
 export const VIEW_STATUSES = [
   /** Waiting for this person's answer. */
@@ -27,14 +35,29 @@ export const VIEW_STATUSES = [
 ] as const;
 export type ViewStatus = (typeof VIEW_STATUSES)[number];
 
+export interface InvitationVenueView {
+  readonly name: string;
+  readonly address: string;
+  readonly category: SafeVenueCategory;
+  readonly neighborhood: string | null;
+  readonly is_public_space: true;
+  readonly safety_badge: string;
+}
+
 export interface InvitationView {
+  readonly meeting?: MeetingBrief | null;
   readonly date_id: string;
   readonly status: ViewStatus;
   /** Until when an answer is taken; only while one is still possible. */
   readonly answer_by: string | null;
   readonly starts_at: string | null;
   readonly ends_at: string | null;
-  readonly venue: { readonly name: string; readonly address: string } | null;
+  readonly venue: InvitationVenueView | null;
+  readonly match_reasons: readonly string[];
+  readonly chemistry_archetype: ChemistryArchetype | null;
+  readonly icebreaker_question: string | null;
+  readonly counterpart_aura: CuratedAuraId | null;
+  readonly safe_hours_verified: boolean;
 }
 
 /** The keys a view may carry, for tests and for anyone reviewing the contract. */
@@ -45,8 +68,23 @@ export const VIEW_KEYS = [
   "starts_at",
   "ends_at",
   "venue",
+  "match_reasons",
+  "chemistry_archetype",
+  "icebreaker_question",
+  "counterpart_aura",
+  "safe_hours_verified",
 ] as const;
-export const VENUE_KEYS = ["name", "address"] as const;
+
+export const VENUE_KEYS = [
+  "name",
+  "address",
+  "category",
+  "neighborhood",
+  "is_public_space",
+  "safety_badge",
+] as const;
+
+export const DEFAULT_SAFETY_BADGE = "Verified Public Venue";
 
 /** The date has gone past the invitation: both accepted and it moves on. */
 const CONFIRMED_STATES: readonly DateState[] = [
@@ -84,13 +122,66 @@ export function viewStatus(record: InvitationRecord, now: Date): ViewStatus {
 export function invitationView(record: InvitationRecord, now: Date): InvitationView {
   const status = viewStatus(record, now);
   const open = status === "awaiting_you" || status === "accepted";
+  const active = open || status === "confirmed";
+  const reasons =
+    active && Array.isArray(record.matchReasons)
+      ? record.matchReasons.filter((item): item is string => typeof item === "string").slice(0, 3)
+      : [];
   return {
+    ...(record.meeting === undefined
+      ? {}
+      : {
+          meeting:
+            active && record.meeting
+              ? {
+                  role: record.meeting.role,
+                  call: record.meeting.call,
+                  reply: record.meeting.reply,
+                  nod: record.meeting.nod,
+                  phrase: record.meeting.phrase,
+                  tip: record.meeting.tip,
+                  opener: record.meeting.opener,
+                }
+              : null,
+        }),
     date_id: record.dateId,
     status,
     answer_by: open ? record.invite.expiresAt.toISOString() : null,
     starts_at: record.startsAt === null ? null : record.startsAt.toISOString(),
     ends_at: record.endsAt === null ? null : record.endsAt.toISOString(),
     venue:
-      record.venue === null ? null : { name: record.venue.name, address: record.venue.address },
+      record.venue === null
+        ? null
+        : {
+            name: record.venue.name,
+            address: record.venue.address,
+            category: isSafeVenueCategory(record.venue.category)
+              ? record.venue.category
+              : "public_cafe",
+            neighborhood:
+              typeof record.venue.neighborhood === "string" && record.venue.neighborhood.length > 0
+                ? record.venue.neighborhood
+                : null,
+            is_public_space: true,
+            safety_badge:
+              typeof record.venue.safetyBadge === "string" && record.venue.safetyBadge.length > 0
+                ? record.venue.safetyBadge
+                : DEFAULT_SAFETY_BADGE,
+          },
+    match_reasons: record.meeting === undefined ? reasons : [],
+    chemistry_archetype:
+      record.meeting === undefined && active && isChemistryArchetype(record.chemistryArchetype)
+        ? record.chemistryArchetype
+        : null,
+    icebreaker_question:
+      record.meeting === undefined &&
+      active &&
+      typeof record.icebreakerQuestion === "string" &&
+      record.icebreakerQuestion.trim().length > 0
+        ? record.icebreakerQuestion.trim()
+        : null,
+    counterpart_aura:
+      active && isCuratedAuraId(record.counterpartAura) ? record.counterpartAura : null,
+    safe_hours_verified: record.safeHoursVerified ?? record.startsAt !== null,
   };
 }

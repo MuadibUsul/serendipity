@@ -171,6 +171,54 @@ stateDiagram-v2
   overturned --> [*]
 ```
 
+### `app.payment_orders.state`
+
+Declared in `packages/payments/src/lifecycle.ts`; the database enforces it with `app.guard_transition`.
+Starts as `PAYMENT_CREATED`; final: `FAILED`, `EXPIRED`, `REFUNDED`.
+
+```mermaid
+stateDiagram-v2
+  [*] --> PAYMENT_CREATED
+  PAYMENT_CREATED --> REQUIRES_ACTION
+  PAYMENT_CREATED --> PAID
+  PAYMENT_CREATED --> FAILED
+  PAYMENT_CREATED --> EXPIRED
+  REQUIRES_ACTION --> PAID
+  REQUIRES_ACTION --> FAILED
+  REQUIRES_ACTION --> EXPIRED
+  PAID --> REFUND_REQUESTED
+  PAID --> PARTIALLY_REFUNDED
+  PAID --> REFUNDED
+  PAID --> DISPUTED
+  REFUND_REQUESTED --> PARTIALLY_REFUNDED
+  REFUND_REQUESTED --> REFUNDED
+  REFUND_REQUESTED --> DISPUTED
+  PARTIALLY_REFUNDED --> REFUNDED
+  PARTIALLY_REFUNDED --> DISPUTED
+  DISPUTED --> PARTIALLY_REFUNDED
+  DISPUTED --> REFUNDED
+  FAILED --> [*]
+  EXPIRED --> [*]
+  REFUNDED --> [*]
+```
+
+### `app.refunds.state`
+
+Declared in `packages/payments/src/lifecycle.ts`; the database enforces it with `app.guard_transition`.
+Starts as `REQUESTED`; final: `SUCCEEDED`, `FAILED`.
+
+```mermaid
+stateDiagram-v2
+  [*] --> REQUESTED
+  REQUESTED --> PENDING
+  REQUESTED --> SUCCEEDED
+  REQUESTED --> FAILED
+  PENDING --> SUCCEEDED
+  PENDING --> FAILED
+  SUCCEEDED --> [*]
+  FAILED --> [*]
+```
+
 <!-- generated:lifecycles:end -->
 
 ## In the app
@@ -214,8 +262,6 @@ its lifecycle and adds it to the guard in the same change:
   (`packages/a2a-protocol/src/negotiation.ts`; `RUNNING` → `PASS` | `REJECT` | `NEEDS_USER_CLARIFICATION`
   | `NO_DECISION`, all final; a retry is a new attempt row). The negotiation worker (ser-p03-05)
   adds its guard.
-- `app.payment_orders.state`
-- `app.refunds.state`
 
 ## Adding a status that changes
 

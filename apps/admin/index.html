@@ -1,0 +1,686 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow, noarchive" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="theme-color" content="#fff7f8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>Serendip Ops — Trust &amp; Operations Console</title>
+  </head>
+  <body>
+    <div class="ambient ambient--a" aria-hidden="true"></div>
+    <div class="ambient ambient--b" aria-hidden="true"></div>
+    <div class="ambient ambient--c" aria-hidden="true"></div>
+
+    <!-- OPERATOR AUTHENTICATION GATE -->
+    <section class="auth-shell" id="auth-gate" aria-labelledby="auth-heading">
+      <div class="auth-card glass">
+        <div class="sidebar-brand">
+          <span class="brand-orb" aria-hidden="true"></span>
+          <div>
+            <div class="brand-name">serendip<span class="brand-dot">.</span></div>
+            <div class="brand-sub">Operations &amp; Trust Console</div>
+          </div>
+        </div>
+
+        <div class="auth-head">
+          <h1 id="auth-heading">Operator Sign-In</h1>
+          <p class="muted">
+            Restricted internal console. Credentials live in tab-scoped session storage only and
+            auto-lock after 15 minutes of inactivity.
+          </p>
+          <div class="tag-row">
+            <span class="badge badge--accent" id="auth-env-pill">Production · /api</span>
+            <span class="badge badge--neutral">Zero Raw PII</span>
+          </div>
+        </div>
+
+        <div class="auth-tabs" role="tablist" aria-label="Authentication method">
+          <button
+            id="auth-tab-otp"
+            class="pill is-active"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            aria-controls="auth-form-otp"
+          >
+            Staff Phone OTP
+          </button>
+          <button
+            id="auth-tab-token"
+            class="pill"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="auth-form-token"
+          >
+            Session Bearer Token
+          </button>
+        </div>
+
+        <div id="auth-error" class="alert-box alert-box--danger" role="alert" hidden></div>
+
+        <form id="auth-form-otp" class="modal-form" role="tabpanel" aria-labelledby="auth-tab-otp">
+          <label for="auth-phone">
+            <span>Registered Operator Phone</span>
+            <div class="inline-form">
+              <input
+                id="auth-phone"
+                type="tel"
+                autocomplete="tel"
+                required
+                maxlength="32"
+                placeholder="Enter registered mobile number"
+              />
+              <button id="auth-send-code-btn" class="btn btn--ghost" type="button">
+                Send Code
+              </button>
+            </div>
+          </label>
+          <label for="auth-code">
+            <span>One-Time Verification Code</span>
+            <input
+              id="auth-code"
+              type="text"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              required
+              maxlength="12"
+              placeholder="6-digit SMS code"
+            />
+          </label>
+          <button id="auth-otp-submit-btn" class="btn btn--primary" type="submit">
+            Verify &amp; Unlock Console
+          </button>
+        </form>
+
+        <form
+          id="auth-form-token"
+          class="modal-form"
+          role="tabpanel"
+          aria-labelledby="auth-tab-token"
+          hidden
+        >
+          <label for="auth-bearer-token">
+            <span>Issued Access Token (Verified Live via API)</span>
+            <input
+              id="auth-bearer-token"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              required
+              minlength="16"
+              maxlength="512"
+              placeholder="Paste active staff session token"
+            />
+          </label>
+          <button id="auth-token-submit-btn" class="btn btn--primary" type="submit">
+            Verify Token &amp; Unlock
+          </button>
+        </form>
+
+        <div id="auth-dev-preview-wrap" class="auth-dev-box" hidden>
+          <span class="muted">Local loopback origin detected:</span>
+          <button id="auth-dev-preview-btn" class="btn btn--ghost btn--sm" type="button">
+            Enter Offline Dev Preview (Loopback Only)
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- AUTHENTICATED OPERATIONS SHELL -->
+    <div class="app-shell" id="app-shell" hidden>
+      <aside class="sidebar glass" aria-label="Operations navigation">
+        <div class="sidebar-brand">
+          <span class="brand-orb" aria-hidden="true"></span>
+          <div>
+            <div class="brand-name">serendip<span class="brand-dot">.</span></div>
+            <div class="brand-sub">Ops &amp; Trust Console</div>
+          </div>
+        </div>
+
+        <nav class="nav-list" role="tablist" aria-label="Dashboard sections">
+          <button
+            id="tab-overview"
+            class="nav-item is-active"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            aria-controls="view-overview"
+            data-view="overview"
+          >
+            <span>Overview</span>
+          </button>
+          <button
+            id="tab-dates"
+            class="nav-item"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="view-dates"
+            data-view="dates"
+          >
+            <span>Dates &amp; Invites</span>
+            <span class="nav-pill" id="badge-dates">0</span>
+          </button>
+          <button
+            id="tab-venues"
+            class="nav-item"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="view-venues"
+            data-view="venues"
+          >
+            <span>Partner Venues</span>
+            <span class="nav-pill" id="badge-venues">0</span>
+          </button>
+          <button
+            id="tab-safety"
+            class="nav-item"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="view-safety"
+            data-view="safety"
+          >
+            <span>Trust &amp; Safety</span>
+            <span class="nav-pill nav-pill--alert" id="badge-safety">0</span>
+          </button>
+          <button
+            id="tab-users"
+            class="nav-item"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="view-users"
+            data-view="users"
+          >
+            <span>Users (Privacy-Safe)</span>
+          </button>
+          <button
+            id="tab-system"
+            class="nav-item"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="view-system"
+            data-view="system"
+          >
+            <span>API &amp; Audit Log</span>
+            <span class="nav-pill" id="badge-audit">0</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="env-badge">
+            <span class="live-dot" id="env-live-dot" aria-hidden="true"></span>
+            <span id="env-status-text">Checking API readiness…</span>
+          </div>
+          <div id="sidebar-external-links" class="external-links"></div>
+        </div>
+      </aside>
+
+      <div class="main-col">
+        <header class="topbar glass">
+          <div class="topbar-left">
+            <h1 id="view-title">Overview</h1>
+            <span class="region-tag" id="region-label">US · San Francisco Bay Area</span>
+            <span class="badge badge--neutral" id="dataset-mode-badge"
+              >Staged Ops Queue · Audited</span
+            >
+          </div>
+          <div class="topbar-right">
+            <label class="search-wrap" aria-label="Search records">
+              <input
+                id="global-search"
+                type="search"
+                maxlength="120"
+                aria-keyshortcuts="/"
+                placeholder="Search (/ to focus)…"
+              />
+            </label>
+            <button
+              id="refresh-live-btn"
+              class="btn btn--ghost btn--sm"
+              type="button"
+              aria-keyshortcuts="r"
+              title="Refresh live data (shortcut: R)"
+            >
+              ↻ Refresh
+            </button>
+            <button
+              id="auto-refresh-toggle"
+              class="btn btn--ghost btn--sm"
+              type="button"
+              aria-pressed="false"
+            >
+              Auto: Off
+            </button>
+            <button
+              id="theme-toggle"
+              class="icon-btn"
+              type="button"
+              aria-label="Toggle dark mode"
+              aria-pressed="false"
+            >
+              ☾
+            </button>
+            <button id="open-venue-modal" class="btn btn--primary" type="button">
+              + Add Venue
+            </button>
+            <span class="badge badge--accent" id="operator-badge">op:—</span>
+            <button id="sign-out-btn" class="btn btn--ghost btn--sm" type="button">
+              Lock / Sign Out
+            </button>
+          </div>
+        </header>
+
+        <div id="api-banner" class="alert-banner glass" role="alert" hidden>
+          <span id="api-banner-text"></span>
+          <div class="actions-cell">
+            <button id="api-banner-retry" class="btn btn--ghost btn--sm" type="button">
+              Retry /readyz
+            </button>
+            <button id="api-banner-dismiss" class="btn btn--ghost btn--sm" type="button">
+              Dismiss
+            </button>
+          </div>
+        </div>
+
+        <main class="content" id="content">
+          <!-- OVERVIEW -->
+          <section
+            class="panel is-active"
+            id="view-overview"
+            role="tabpanel"
+            aria-labelledby="tab-overview"
+          >
+            <div class="kpi-grid" id="kpi-grid"></div>
+            <div class="two-col">
+              <article class="card glass">
+                <div class="card-head">
+                  <h2>7-Day Confirmed Dates &amp; Mutuals</h2>
+                  <span class="muted">San Francisco Bay Area</span>
+                </div>
+                <div
+                  class="bar-chart"
+                  id="weekly-chart"
+                  role="img"
+                  aria-label="7-day confirmed dates bar chart"
+                ></div>
+              </article>
+              <article class="card glass">
+                <div class="card-head">
+                  <h2>Neighborhood Balance</h2>
+                  <span class="muted">Verified supply vs. active slots</span>
+                </div>
+                <div class="hood-list" id="hood-list"></div>
+              </article>
+            </div>
+          </section>
+
+          <!-- DATES -->
+          <section class="panel" id="view-dates" role="tabpanel" aria-labelledby="tab-dates" hidden>
+            <div class="toolbar">
+              <div
+                class="filter-pills"
+                id="date-filters"
+                role="group"
+                aria-label="Filter by date state"
+              >
+                <button class="pill is-active" type="button" data-status="ALL">All</button>
+                <button class="pill" type="button" data-status="INVITED">Invited</button>
+                <button class="pill" type="button" data-status="PAYMENT_PENDING">
+                  Payment Pending
+                </button>
+                <button class="pill" type="button" data-status="CONFIRMED">Confirmed</button>
+                <button class="pill" type="button" data-status="CHECKIN_PARTIAL">
+                  Check-In Partial
+                </button>
+                <button class="pill" type="button" data-status="BOTH_CHECKED_IN">
+                  Both Checked In
+                </button>
+                <button class="pill" type="button" data-status="REVEALED">Revealed</button>
+                <button class="pill" type="button" data-status="SAFETY_HOLD">Safety Hold</button>
+                <button class="pill" type="button" data-status="CANCELLED_REFUND_PENDING">
+                  Refund Pending
+                </button>
+              </div>
+            </div>
+            <article class="card glass table-card">
+              <div class="card-head">
+                <h2>Active Dates &amp; Safe-Venue / Safe-Time Verification</h2>
+                <span class="muted"
+                  >Invariant: Platform-Assigned Verified Public Spaces Only · 10:00–21:30 Local
+                  Window (Zero Midnight Dates)</span
+                >
+              </div>
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Date ID</th>
+                    <th scope="col">Time</th>
+                    <th scope="col">Partner Venue</th>
+                    <th scope="col">Safety Invariants</th>
+                    <th scope="col">AA Share</th>
+                    <th scope="col">Domain State</th>
+                    <th scope="col">Guarded Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="dates-tbody"></tbody>
+              </table>
+              <div id="dates-empty" class="empty-state" hidden></div>
+            </article>
+          </section>
+
+          <!-- VENUES -->
+          <section
+            class="panel"
+            id="view-venues"
+            role="tabpanel"
+            aria-labelledby="tab-venues"
+            hidden
+          >
+            <div class="venue-grid" id="venue-grid"></div>
+            <div id="venues-empty" class="card glass empty-state" hidden></div>
+          </section>
+
+          <!-- SAFETY -->
+          <section
+            class="panel"
+            id="view-safety"
+            role="tabpanel"
+            aria-labelledby="tab-safety"
+            hidden
+          >
+            <article class="card glass table-card">
+              <div class="card-head">
+                <h2>Trust &amp; Safety Queue (App Store Guideline 1.2 · ADR-0022)</h2>
+                <span class="muted"
+                  >High-risk SLA &lt; 2h · never disclose reporter identity or report text</span
+                >
+              </div>
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Ticket</th>
+                    <th scope="col">Risk Tier</th>
+                    <th scope="col">Category</th>
+                    <th scope="col">Context</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Audited Decision</th>
+                  </tr>
+                </thead>
+                <tbody id="safety-tbody"></tbody>
+              </table>
+              <div id="safety-empty" class="empty-state" hidden></div>
+            </article>
+          </section>
+
+          <!-- USERS -->
+          <section class="panel" id="view-users" role="tabpanel" aria-labelledby="tab-users" hidden>
+            <article class="card glass table-card">
+              <div class="card-head">
+                <h2>Member Directory (Zero Photos · Masked PII)</h2>
+                <span class="muted">Lifecycle: app.users.status</span>
+              </div>
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">User ID</th>
+                    <th scope="col">Phone (Masked)</th>
+                    <th scope="col">18+ KYC</th>
+                    <th scope="col">Account Status</th>
+                    <th scope="col">Dates</th>
+                    <th scope="col">Matching Controls</th>
+                  </tr>
+                </thead>
+                <tbody id="users-tbody"></tbody>
+              </table>
+              <div id="users-empty" class="empty-state" hidden></div>
+            </article>
+          </section>
+
+          <!-- SYSTEM & AUDIT -->
+          <section
+            class="panel"
+            id="view-system"
+            role="tabpanel"
+            aria-labelledby="tab-system"
+            hidden
+          >
+            <div class="two-col">
+              <article class="card glass">
+                <div class="card-head">
+                  <h2>Live API Readiness Connector</h2>
+                  <span class="muted">Proxies /api → services/api</span>
+                </div>
+                <div class="form-row">
+                  <label for="api-url-input">API Base URL (/api or HTTPS origin)</label>
+                  <div class="inline-form">
+                    <input
+                      id="api-url-input"
+                      type="text"
+                      spellcheck="false"
+                      autocomplete="off"
+                      value="/api"
+                    />
+                    <button id="ping-api-btn" class="btn btn--primary" type="button">
+                      Probe /readyz
+                    </button>
+                  </div>
+                  <p class="muted" id="api-ping-result" role="status">
+                    Ready to probe live API readiness.
+                  </p>
+                  <div id="readiness-detail" class="readiness-pills"></div>
+                </div>
+                <div class="provider-list" id="provider-list"></div>
+              </article>
+
+              <article class="card glass">
+                <div class="card-head">
+                  <h2>Feature Switches &amp; Release Controls</h2>
+                  <span class="muted">Double-confirmation required</span>
+                </div>
+                <div class="flag-list" id="flag-list"></div>
+              </article>
+            </div>
+
+            <article class="card glass table-card">
+              <div class="card-head">
+                <div>
+                  <h2>Shift Operations Audit Trail</h2>
+                  <span class="muted"
+                    >Every sensitive action requires an operator reason and records an immutable
+                    entry</span
+                  >
+                </div>
+                <div class="actions-cell">
+                  <button id="export-audit-csv-btn" class="btn btn--ghost btn--sm" type="button">
+                    Export Audit CSV
+                  </button>
+                  <button id="export-audit-btn" class="btn btn--ghost btn--sm" type="button">
+                    Export Audit JSON
+                  </button>
+                </div>
+              </div>
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Audit ID</th>
+                    <th scope="col">UTC Timestamp</th>
+                    <th scope="col">Operator</th>
+                    <th scope="col">Action</th>
+                    <th scope="col">Target</th>
+                    <th scope="col">Transition</th>
+                    <th scope="col">Reason</th>
+                  </tr>
+                </thead>
+                <tbody id="audit-tbody"></tbody>
+              </table>
+              <div id="audit-empty" class="empty-state">
+                No sensitive operations executed in this session yet.
+              </div>
+            </article>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <!-- ADD PARTNER VENUE MODAL -->
+    <div class="modal-scrim" id="venue-modal" hidden>
+      <div class="modal glass" role="dialog" aria-modal="true" aria-labelledby="venue-modal-title">
+        <div class="card-head">
+          <h2 id="venue-modal-title">Add Partner Venue</h2>
+          <button id="close-venue-modal" class="icon-btn" type="button" aria-label="Close">
+            ×
+          </button>
+        </div>
+        <div id="venue-form-error" class="alert-box alert-box--danger" role="alert" hidden></div>
+        <form id="venue-form" class="modal-form">
+          <label for="venue-name">
+            <span>Venue Name</span>
+            <input
+              id="venue-name"
+              type="text"
+              required
+              minlength="2"
+              maxlength="80"
+              placeholder="e.g. Sightglass Coffee"
+            />
+          </label>
+          <label for="venue-hood">
+            <span>Neighborhood</span>
+            <input
+              id="venue-hood"
+              type="text"
+              required
+              minlength="2"
+              maxlength="80"
+              placeholder="e.g. SoMa, San Francisco"
+            />
+          </label>
+          <div class="two-col-tight">
+            <label for="venue-category">
+              <span>Verified Public Category</span>
+              <select id="venue-category">
+                <option value="public_cafe">Public Café</option>
+                <option value="bookstore_cafe">Bookstore Café</option>
+                <option value="museum_cafe">Museum Café</option>
+                <option value="hotel_lounge">Hotel Lounge</option>
+              </select>
+            </label>
+            <label for="venue-currency">
+              <span>Currency</span>
+              <select id="venue-currency">
+                <option value="USD">USD ($)</option>
+                <option value="CAD">CAD (CA$)</option>
+                <option value="CNY">CNY (¥)</option>
+              </select>
+            </label>
+          </div>
+          <div class="two-col-tight">
+            <label for="venue-price">
+              <span>AA Share Amount</span>
+              <input id="venue-price" type="number" min="10" max="2000" required value="42" />
+            </label>
+            <label for="venue-pkg">
+              <span>Package Name</span>
+              <input
+                id="venue-pkg"
+                type="text"
+                required
+                maxlength="100"
+                placeholder="Pour-over &amp; Pastry for Two"
+              />
+            </label>
+          </div>
+          <p class="muted">
+            Hard Safety Invariant: All onboarded venues are verified public spaces restricted to
+            10:00–21:30 local safe hours.
+          </p>
+          <label for="venue-diet">
+            <span>Dietary Options (comma-separated)</span>
+            <input id="venue-diet" type="text" maxlength="160" value="Vegan, Gluten-Free" />
+          </label>
+          <div class="modal-actions">
+            <button id="cancel-venue-modal" class="btn btn--ghost" type="button">Cancel</button>
+            <button class="btn btn--primary" type="submit">Save Venue</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- DOUBLE-ACTION CONFIRMATION MODAL -->
+    <div class="modal-scrim" id="confirm-modal" hidden>
+      <div
+        class="modal glass"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="confirm-modal-title"
+        aria-describedby="confirm-impact-text"
+      >
+        <div class="card-head">
+          <div>
+            <span class="badge badge--warn" id="confirm-severity-badge">Guarded Action</span>
+            <h2 id="confirm-modal-title" class="confirm-heading">Confirm Operation</h2>
+          </div>
+          <button id="close-confirm-modal" class="icon-btn" type="button" aria-label="Close">
+            ×
+          </button>
+        </div>
+
+        <p class="confirm-target">Target: <strong id="confirm-target-id">—</strong></p>
+        <p class="confirm-impact" id="confirm-impact-text"></p>
+
+        <div id="confirm-error" class="alert-box alert-box--danger" role="alert" hidden></div>
+
+        <form id="confirm-form" class="modal-form">
+          <label for="confirm-reason">
+            <span>Mandatory Audit Reason (min 8 chars, logged to shift trail)</span>
+            <textarea
+              id="confirm-reason"
+              rows="3"
+              required
+              minlength="8"
+              maxlength="500"
+              placeholder="Document ticket reference, policy clause, or operational reason…"
+            ></textarea>
+          </label>
+
+          <div id="confirm-critical-box" class="critical-verify-box" hidden>
+            <label for="confirm-token-input">
+              <span id="confirm-token-label">Type target ID to arm action</span>
+              <input id="confirm-token-input" type="text" autocomplete="off" spellcheck="false" />
+            </label>
+            <label class="checkbox-row" for="confirm-runbook-check">
+              <input id="confirm-runbook-check" type="checkbox" />
+              <span>I have verified this action against the production operations runbook.</span>
+            </label>
+          </div>
+
+          <div class="modal-actions">
+            <button id="cancel-confirm-modal" class="btn btn--ghost" type="button">Cancel</button>
+            <button id="submit-confirm-modal" class="btn btn--danger" type="submit">
+              Confirm Action
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+    <div
+      id="sr-announcer"
+      class="sr-only"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+    ></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

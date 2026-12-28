@@ -23,5 +23,5 @@ export type {
   StoredTokens,
   VerifyRefusal,
 } from "./service.js";
-export { DEV_CODE, FAKE_SMS, createFakeSms } from "./sms.js";
-export type { FakeSms } from "./sms.js";
+export { DEV_CODE, FAKE_SMS, createFakeSms, createHttpSmsProvider } from "./sms.js";
+export type { FakeSms, HttpSmsOptions } from "./sms.js";

@@ -35,8 +35,12 @@ const NO_REFUND_TERMINALS: readonly DateState[] = ["EXPIRED", "CANCELLED_BEFORE_
 /** PLAN-001 §8.2–§8.3 as checks on a single record. */
 function assertInvariants(date: DateRecord): void {
   if (CONFIRMED_ONWARD.includes(date.state)) {
-    expect(both(date.paid), `${date.state} needs both payments`).toBe(true);
-    expect(date.venueConfirmed, `${date.state} needs the venue`).toBe(true);
+    if (date.paymentsOpened) {
+      expect(both(date.paid), `${date.state} needs both payments`).toBe(true);
+      expect(date.venueConfirmed, `${date.state} needs the venue`).toBe(true);
+    } else {
+      expect(either(date.accepted) || either(date.paid) || date.venueConfirmed).toBe(false);
+    }
   }
   if (MET.includes(date.state)) {
     expect(both(date.checkedIn), `${date.state} needs both check-ins`).toBe(true);
@@ -72,6 +76,7 @@ const ALLOWED_EDGES = new Set([
     (edge) => `SAFETY_HOLD->${edge.slice(0, edge.indexOf("->"))}`,
   ),
   "SAFETY_HOLD->BOTH_PAID",
+  "BOTH_CHECKED_IN->CANCELLED_BEFORE_PAYMENT",
 ]);
 
 /** A step: an event, sent mostly by an actor allowed to send it, sometimes by anyone. */

@@ -20,6 +20,7 @@ RUN rm -rf node_modules services/api/node_modules \
 
 FROM node:22.23.4-bookworm-slim
 ENV NODE_ENV=production \
+    NODE_OPTIONS="--max-old-space-size=256" \
     HOST=0.0.0.0 \
     PORT=4000
 WORKDIR /app

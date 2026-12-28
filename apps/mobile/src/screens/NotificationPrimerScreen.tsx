@@ -1,5 +1,5 @@
 import { RADIUS, SPACE } from "@serendipity/ui";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { View } from "react-native";
 
 import { PRIMER } from "../copy";
@@ -10,6 +10,7 @@ import { Glass } from "../ui/Glass";
 import { Icon } from "../ui/Icon";
 import { Screen } from "../ui/Screen";
 import { usePalette } from "../ui/theme";
+import { useBackHandler } from "../ui/useBackHandler";
 
 /**
  * Explains what notifications are for before the system prompt, which can be
@@ -24,11 +25,27 @@ export function NotificationPrimerScreen({
 }) {
   const palette = usePalette();
   const [busy, setBusy] = useState(false);
+  const lockRef = useRef(false);
+
+  useBackHandler(true, () => {
+    if (!lockRef.current) {
+      onDecided("undetermined");
+    }
+  });
 
   async function allow() {
+    if (lockRef.current) return;
+    lockRef.current = true;
     setBusy(true);
-    const status = await notifications.request();
-    setBusy(false);
+    let status: NotificationStatus;
+    try {
+      status = await notifications.request();
+    } catch {
+      status = "unavailable";
+    } finally {
+      lockRef.current = false;
+      setBusy(false);
+    }
     onDecided(status);
   }
 
@@ -67,7 +84,7 @@ export function NotificationPrimerScreen({
           hint={PRIMER.laterNote}
           disabled={busy}
           onPress={() => {
-            onDecided("undetermined");
+            if (!lockRef.current) onDecided("undetermined");
           }}
         />
       </View>

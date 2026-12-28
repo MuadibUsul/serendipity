@@ -111,6 +111,28 @@ export function pgPrivacyRepository(pool: pg.Pool): PrivacyRepository {
             FROM app.safety_reports WHERE reporter_id = $1 ORDER BY created_at`),
           sentMessages: await rows(`SELECT relationship_id AS "relationshipId", body,
             created_at AS "sentAt" FROM app.chat_messages WHERE sender_id = $1 ORDER BY created_at`),
+          interviews: await rows(`SELECT s.id AS "sessionId", s.mode, s.status,
+            t.role, t.content, t.created_at AS "createdAt"
+            FROM app.interview_sessions s
+            LEFT JOIN app.interview_turns t ON t.session_id = s.id
+            WHERE s.user_id = $1 ORDER BY s.created_at, t.created_at, t.id`),
+          pushTokens: await rows(`SELECT id, platform, updated_at AS "updatedAt"
+            FROM app.push_tokens WHERE user_id = $1 ORDER BY updated_at`),
+          agentMemories: await rows(`SELECT id, tier, axis, summary_redacted AS "summary",
+            signal_weight::float8 AS "signalWeight", confidence::float8 AS "confidence",
+            source_type AS "sourceType", created_at AS "createdAt"
+            FROM app.agent_memories WHERE user_id = $1 ORDER BY created_at DESC`),
+          preferencePosterior:
+            (
+              await rows(`SELECT stated_mean AS "statedMean",
+                posterior_mean AS "posteriorMean",
+                posterior_variance AS "posteriorVariance",
+                observation_count AS "observationCount",
+                divergence_score::float8 AS "divergenceScore",
+                divergence_insight AS "divergenceInsight",
+                updated_at AS "updatedAt"
+                FROM app.preference_posteriors WHERE user_id = $1`)
+            )[0] ?? null,
           auditHistory: await rows(`SELECT action, at FROM app.audit_events
             WHERE (actor_type = 'user' AND actor_id = $1)
               OR (object_type = 'user' AND object_id = $1) ORDER BY at`),
@@ -294,6 +316,19 @@ async function finalizeDeletion(pool: pg.Pool, userId: string): Promise<Deletion
     );
     await db.query(`DELETE FROM app.profile_versions WHERE user_id = $1`, [userId]);
     await db.query(`DELETE FROM app.match_policies WHERE user_id = $1`, [userId]);
+    await db.query(`DELETE FROM app.agent_memories WHERE user_id = $1`, [userId]);
+    await db.query(`DELETE FROM app.preference_posteriors WHERE user_id = $1`, [userId]);
+    await db.query(
+      `DELETE FROM app.agent_onboarding_codes WHERE initiator_user_id = $1 OR completed_user_id = $1`,
+      [userId],
+    );
+    await db.query(
+      `DELETE FROM app.interview_turns WHERE session_id IN
+       (SELECT id FROM app.interview_sessions WHERE user_id = $1)`,
+      [userId],
+    );
+    await db.query(`DELETE FROM app.interview_sessions WHERE user_id = $1`, [userId]);
+    await db.query(`DELETE FROM app.push_tokens WHERE user_id = $1`, [userId]);
     await db.query(`DELETE FROM app.identity_attestations WHERE user_id = $1`, [userId]);
     await db.query(`DELETE FROM app.consent_grants WHERE user_id = $1`, [userId]);
     // Sign-in: the hashed phone number, its codes and every session. The

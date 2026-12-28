@@ -102,7 +102,7 @@ describe.each([
   it("serves its probes, then drains and stops on SIGTERM", async () => {
     const running = run(args, { ...VALID, SHUTDOWN_DELAY_MS: "1500" });
     const listening = await waitForLine(running, "listening");
-    expect(listening).toMatchObject({ env: "test", host: "127.0.0.1", migrations: 19 });
+    expect(listening).toMatchObject({ env: "test", host: "127.0.0.1", migrations: 23 });
     const base = `http://127.0.0.1:${String(listening["port"])}`;
 
     expect((await fetch(`${base}/healthz`)).status).toBe(200);
@@ -111,6 +111,13 @@ describe.each([
     expect(await unready.json()).toMatchObject({
       checks: { process: "running", database: "unreachable" },
     });
+
+    if (process.platform === "win32") {
+      // Windows does not deliver SIGTERM to Node handlers; app.test.ts covers lifecycle.drain().
+      running.child.kill();
+      await running.exited;
+      return;
+    }
 
     running.child.kill("SIGTERM");
     await waitForLine(running, "shutting down");

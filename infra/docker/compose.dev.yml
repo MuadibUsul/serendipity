@@ -54,8 +54,33 @@ services:
       APP_ENV: dev
       DATABASE_URL: postgresql://serendipity:serendipity@postgres:5432/serendipity_dev
       LOG_LEVEL: info
+      FEATURE_A2A_NEGOTIATION: "true"
+      FEATURE_PAID_BOOKING: ${FEATURE_PAID_BOOKING:-false}
+      FEATURE_LIVE_CHAT: "true"
+      ADMIN_USER_IDS: ${ADMIN_USER_IDS:-}
+      ADMIN_OPERATOR_TOKENS: ${ADMIN_OPERATOR_TOKENS:-}
     ports:
       - "127.0.0.1:4000:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  # Background scheduler for matching runs, expiration sweeps, and no-show settlement.
+  worker:
+    build:
+      context: ../..
+      dockerfile: services/worker/Dockerfile
+    image: serendipity-worker:dev
+    environment:
+      APP_ENV: dev
+      DATABASE_URL: postgresql://serendipity:serendipity@postgres:5432/serendipity_dev
+      LOG_LEVEL: info
+      WORKER_INTERVAL_MS: "15000"
+      FEATURE_A2A_NEGOTIATION: "true"
+      FEATURE_PAID_BOOKING: ${FEATURE_PAID_BOOKING:-false}
+      FEATURE_LIVE_CHAT: "true"
     depends_on:
       postgres:
         condition: service_healthy

@@ -1,52 +1,84 @@
-import { SPACE } from "@serendipity/ui";
+import { RADIUS, SPACE } from "@serendipity/ui";
 import { Children, Fragment } from "react";
 import type { ReactNode } from "react";
-import { ScrollView, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Ambient } from "./Ambient";
 import type { AmbientLayout } from "./Ambient";
 import { AppText } from "./AppText";
 import { Glass } from "./Glass";
+import { Icon } from "./Icon";
 import { useMaterials, usePalette } from "./theme";
+import { touchTarget } from "./touch";
 
 /** Room left at the bottom of a page for the floating tab bar. */
 export const TAB_BAR_CLEARANCE = 112;
 
-/**
- * A page: white with ambient light, then content that scrolls, so nothing is
- * cut off at a large text size. No page-name title: the tab bar already says
- * where the person is, so each page's heading is its own first content.
- */
 export function Screen({
   withTabBar = true,
   ambient = "default",
   fill = false,
+  locked = false,
   children,
 }: {
   readonly withTabBar?: boolean;
-  /** Where the soft light sits behind this page. */
   readonly ambient?: AmbientLayout;
-  /** Content fills the screen's height, so a child with `marginTop: "auto"` sits at the bottom. */
   readonly fill?: boolean;
+  readonly locked?: boolean;
   readonly children: ReactNode;
 }) {
   const palette = usePalette();
+  const canvas = locked ? (
+    <View
+      style={{
+        flex: 1,
+        width: "100%",
+        maxWidth: 560,
+        alignSelf: "center",
+        paddingHorizontal: SPACE.xl,
+        paddingTop: SPACE.md,
+        paddingBottom: SPACE.xl,
+        justifyContent: "space-between",
+      }}
+    >
+      {children}
+    </View>
+  ) : (
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      contentContainerStyle={{
+        ...(fill ? { flexGrow: 1 } : {}),
+        width: "100%",
+        maxWidth: 560,
+        alignSelf: "center",
+        paddingHorizontal: SPACE.xl,
+        paddingTop: SPACE.xxl,
+        paddingBottom: withTabBar ? TAB_BAR_CLEARANCE : SPACE.xxxl,
+        gap: SPACE.xxl,
+      }}
+    >
+      {children}
+    </ScrollView>
+  );
   return (
     <View style={{ flex: 1, backgroundColor: palette.background }}>
       <Ambient layout={ambient} />
-      <SafeAreaView edges={["top", "left", "right"]} style={{ flex: 1 }}>
-        <ScrollView
-          contentContainerStyle={{
-            ...(fill ? { flexGrow: 1 } : {}),
-            paddingHorizontal: SPACE.xl,
-            paddingTop: SPACE.xxl,
-            paddingBottom: withTabBar ? TAB_BAR_CLEARANCE : SPACE.xxxl,
-            gap: SPACE.xxl,
-          }}
-        >
-          {children}
-        </ScrollView>
+      <SafeAreaView
+        edges={withTabBar ? ["top", "left", "right"] : ["top", "left", "right", "bottom"]}
+        style={{ flex: 1 }}
+      >
+        {Platform.OS === "ios" || Platform.OS === "android" ? (
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
+            style={{ flex: 1 }}
+          >
+            {canvas}
+          </KeyboardAvoidingView>
+        ) : (
+          canvas
+        )}
       </SafeAreaView>
     </View>
   );
@@ -58,8 +90,8 @@ export function Group({
   footer,
   children,
 }: {
-  readonly title?: string;
-  readonly footer?: string;
+  readonly title?: string | undefined;
+  readonly footer?: string | undefined;
   readonly children: ReactNode;
 }) {
   const materials = useMaterials();
@@ -99,7 +131,7 @@ export function Row({ label, value }: { readonly label: string; readonly value: 
   return (
     <View
       accessible
-      aria-label={`${label}：${value}`}
+      aria-label={`${label}: ${value}`}
       style={{
         minHeight: 52,
         paddingVertical: SPACE.md,
@@ -117,15 +149,77 @@ export function Row({ label, value }: { readonly label: string; readonly value: 
   );
 }
 
+/** Interactive row inside a Group, with optional value, subtitle, and chevron. */
+export function ActionRow({
+  label,
+  value,
+  hint,
+  onPress,
+  danger = false,
+}: {
+  readonly label: string;
+  readonly value?: string;
+  readonly hint?: string;
+  readonly onPress: () => void;
+  readonly danger?: boolean;
+}) {
+  const palette = usePalette();
+  return (
+    <Pressable
+      role="button"
+      aria-label={value === undefined ? label : `${label}: ${value}`}
+      accessibilityHint={hint}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        ...touchTarget(),
+        minHeight: 52,
+        paddingVertical: SPACE.md,
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: SPACE.md,
+        opacity: pressed ? 0.65 : 1,
+      })}
+    >
+      <View style={{ flexGrow: 1, flexShrink: 0, minWidth: 132, gap: 2 }}>
+        <AppText color={danger ? "danger" : "text"}>{label}</AppText>
+        {hint === undefined ? null : (
+          <AppText variant="footnote" color="textSecondary">
+            {hint}
+          </AppText>
+        )}
+      </View>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "flex-end",
+          flexShrink: 1,
+          gap: SPACE.xs,
+        }}
+      >
+        {value === undefined ? null : (
+          <AppText variant="subhead" color="textSecondary" align="right">
+            {value}
+          </AppText>
+        )}
+        <Icon name="chevronRight" color={palette.textSecondary} size={18} />
+      </View>
+    </Pressable>
+  );
+}
+
 /** A calm empty state: a line drawing, one warm sentence, one hint. */
 export function EmptyState({
   art,
   line,
   hint,
+  action,
 }: {
   readonly art: ReactNode;
   readonly line: string;
   readonly hint: string;
+  readonly action?: ReactNode;
 }) {
   return (
     <View style={{ alignItems: "center", gap: SPACE.lg, paddingVertical: SPACE.xxxl }}>
@@ -133,11 +227,14 @@ export function EmptyState({
       <AppText variant="title" align="center" heading>
         {line}
       </AppText>
-      <View style={{ maxWidth: 300 }}>
+      <View style={{ maxWidth: 320 }}>
         <AppText color="textSecondary" align="center">
           {hint}
         </AppText>
       </View>
+      {action === undefined ? null : <View style={{ marginTop: SPACE.sm }}>{action}</View>}
     </View>
   );
 }
+
+export const CARD_RADIUS = RADIUS.lg;

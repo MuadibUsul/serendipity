@@ -4,6 +4,7 @@ import { PAUSE_REASONS } from "@serendipity/identity";
 import type { PauseReason, PauseRefusal, ResumeNeed } from "@serendipity/identity";
 import type { FastifyRequest } from "fastify";
 
+import { ownField } from "./body.js";
 import type { Callers } from "./callers.js";
 import { ApiError } from "./errors.js";
 import { ACCOUNT, CALLERS, CLOCK } from "./tokens.js";
@@ -37,9 +38,7 @@ const resumeBody = (status: ResumeStatus): ResumeBody => ({
 });
 
 function field(body: unknown, name: string): unknown {
-  return typeof body === "object" && body !== null
-    ? (body as Record<string, unknown>)[name]
-    : undefined;
+  return ownField(body, name);
 }
 
 /**

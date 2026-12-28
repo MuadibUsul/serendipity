@@ -20,6 +20,8 @@ export interface FakeOutcome {
 }
 
 export interface FakeIdentityProvider extends IdentityProvider {
+  /** Returns the subject who owns `providerRef`, or `undefined` if unknown. */
+  ownerOf(providerRef: string): string | undefined;
   /** Completes a started session and returns the signed callback the provider would send. */
   complete(
     providerRef: string,
@@ -58,6 +60,7 @@ export function createFakeIdentityProvider(options: {
 
   return {
     name: FAKE_PROVIDER,
+    ownerOf: (providerRef) => sessions.get(providerRef)?.subject,
     start(subject): Promise<VerificationSession> {
       const providerRef = `fake_${randomUUID().replaceAll("-", "")}`;
       sessions.set(providerRef, { subject });

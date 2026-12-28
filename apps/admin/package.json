@@ -1,0 +1,13 @@
+{
+  "name": "@serendipity/admin",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Serendip Operations & Trust Console (Vite + strict TypeScript SPA).",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "Serendip — Meet first. Discover the rest.",
+  "short_name": "Serendip",
+  "description": "AI-native blind-date experiences at vetted public partner cafés for adults 18+.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#fff7f8",
+  "theme_color": "#fff7f8",
+  "lang": "en-US",
+  "categories": ["lifestyle", "social"],
+  "icons": [
+    {
+      "src": "/assets/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/og-serendip.png",
+      "sizes": "1200x630",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

@@ -21,6 +21,19 @@ import { traceOf } from "./tracing.js";
  *   with its message only where `withMessages` (dev, test), because messages
  *   can quote personal data.
  */
+function fastifyClientStatus(exception: unknown): number | null {
+  if (typeof exception !== "object" || exception === null) return null;
+  const candidate = exception as { statusCode?: unknown; code?: unknown };
+  if (
+    typeof candidate.statusCode === "number" &&
+    candidate.statusCode >= 400 &&
+    candidate.statusCode < 500
+  ) {
+    return candidate.statusCode;
+  }
+  return null;
+}
+
 @Catch()
 export class SafeExceptionFilter implements ExceptionFilter {
   constructor(
@@ -38,6 +51,7 @@ export class SafeExceptionFilter implements ExceptionFilter {
 
     let code: ProblemCode;
     let detail: string | undefined;
+    const clientStatus = fastifyClientStatus(exception);
     if (exception instanceof ApiError) {
       code = exception.code;
       detail = exception.detail;
@@ -49,6 +63,8 @@ export class SafeExceptionFilter implements ExceptionFilter {
       }
     } else if (exception instanceof HttpException) {
       code = codeForStatus(exception.getStatus());
+    } else if (clientStatus !== null) {
+      code = codeForStatus(clientStatus);
     } else {
       code = "internal";
       this.metrics.observeUnhandledError();

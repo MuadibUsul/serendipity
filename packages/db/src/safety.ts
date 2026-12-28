@@ -3,6 +3,8 @@
 // them under row locks, audited. Audits carry the category and risk, never
 // the reporter's details. Staff are identified by a uuid until staff
 // accounts exist (an owner decision); their decisions are audited as staff.
+import { createDate, transition } from "@serendipity/domain";
+import type { Actor, DateRecord, DateState } from "@serendipity/domain";
 import { effectOf, reporterView, riskOf } from "@serendipity/safety";
 import type { Category, Decision, ReportState, Risk } from "@serendipity/safety";
 
@@ -60,9 +62,21 @@ export interface SafetyRepository {
   ): Promise<boolean>;
 }
 
+const RISK_ACTOR: Actor = { kind: "system", source: "risk" };
+
+function parsePartyFlags(raw: unknown, fallback: DateRecord["accepted"]): DateRecord["accepted"] {
+  if (typeof raw !== "object" || raw === null) return fallback;
+  const rec = raw as Record<string, unknown>;
+  return {
+    A: typeof rec["A"] === "boolean" ? rec["A"] : fallback.A,
+    B: typeof rec["B"] === "boolean" ? rec["B"] : fallback.B,
+  };
+}
+
 /**
  * Files a report inside an audited transaction: blocks the two from ever
- * being matched again and, for a high-risk report, holds the other person
+ * being matched again and, for a high-risk report, holds the other person,
+ * places an active date into `SAFETY_HOLD` (or cancels a pre-payment invite),
  * and closes chat between them. Shared with post-date feedback ("I did not
  * feel safe").
  */
@@ -108,6 +122,88 @@ export async function fileReport(
        WHERE (user_a = $1 AND user_b = $2) OR (user_a = $2 AND user_b = $1)`,
       [report.reporterId, report.subjectId, report.now],
     );
+    if (report.dateId !== null) {
+      const { rows: dateRows } = await tx.db.query<{
+        status: DateState;
+        machine_version: number;
+        revision: number;
+        machine_context: unknown;
+      }>(
+        "SELECT status, machine_version, revision, machine_context FROM app.dates WHERE id = $1 FOR UPDATE",
+        [report.dateId],
+      );
+      const dateRow = dateRows[0];
+      if (dateRow !== undefined) {
+        const defaults = createDate();
+        const ctx =
+          typeof dateRow.machine_context === "object" &&
+          dateRow.machine_context !== null &&
+          !Array.isArray(dateRow.machine_context)
+            ? (dateRow.machine_context as Record<string, unknown>)
+            : {};
+        const current: DateRecord = {
+          machineVersion: dateRow.machine_version,
+          state: dateRow.status,
+          revision: dateRow.revision,
+          accepted: parsePartyFlags(ctx["accepted"], defaults.accepted),
+          paymentsOpened:
+            typeof ctx["paymentsOpened"] === "boolean"
+              ? ctx["paymentsOpened"]
+              : defaults.paymentsOpened,
+          paid: parsePartyFlags(ctx["paid"], defaults.paid),
+          venueConfirmed:
+            typeof ctx["venueConfirmed"] === "boolean"
+              ? ctx["venueConfirmed"]
+              : defaults.venueConfirmed,
+          checkedIn: parsePartyFlags(ctx["checkedIn"], defaults.checkedIn),
+          heldFrom: typeof ctx["heldFrom"] === "string" ? (ctx["heldFrom"] as DateState) : null,
+        };
+
+        let stepped = transition(current, { type: "SAFETY_HOLD_PLACED" }, RISK_ACTOR);
+        let auditAction = "date.safety_hold.placed";
+        if (!stepped.ok && (current.state === "INVITED" || current.state === "BOTH_ACCEPTED")) {
+          stepped = transition(current, { type: "CANCEL" }, RISK_ACTOR);
+          auditAction = "date.safety.cancelled";
+        }
+        if (stepped.ok && stepped.changed) {
+          const nextCtx = {
+            ...ctx,
+            accepted: stepped.date.accepted,
+            paymentsOpened: stepped.date.paymentsOpened,
+            paid: stepped.date.paid,
+            venueConfirmed: stepped.date.venueConfirmed,
+            checkedIn: stepped.date.checkedIn,
+            heldFrom: stepped.date.heldFrom,
+          };
+          await tx.db.query(
+            `UPDATE app.dates
+             SET status = $2, revision = $3, machine_context = $4::jsonb, updated_at = $5
+             WHERE id = $1 AND revision = $6`,
+            [
+              report.dateId,
+              stepped.date.state,
+              stepped.date.revision,
+              JSON.stringify(nextCtx),
+              report.now,
+              current.revision,
+            ],
+          );
+          await tx.audit({
+            actorType: "system",
+            actorId: null,
+            action: auditAction,
+            objectType: "date",
+            objectId: report.dateId,
+            metadata: {
+              from: current.state,
+              to: stepped.date.state,
+              reportId: id,
+              risk,
+            },
+          });
+        }
+      }
+    }
   }
   await tx.audit({
     actorType: "user",

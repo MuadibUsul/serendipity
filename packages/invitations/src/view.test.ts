@@ -43,8 +43,30 @@ describe("invitationView", () => {
       answer_by: "2026-11-19T04:00:00.000Z",
       starts_at: "2026-11-21T07:00:00.000Z",
       ends_at: "2026-11-21T08:30:00.000Z",
-      venue: { name: "示例咖啡馆（虚构）", address: "示例路 1 号（虚构地址）" },
+      venue: {
+        name: "示例咖啡馆（虚构）",
+        address: "示例路 1 号（虚构地址）",
+        category: "public_cafe",
+        neighborhood: null,
+        is_public_space: true,
+        safety_badge: "Verified Public Venue",
+      },
+      match_reasons: [],
+      chemistry_archetype: null,
+      icebreaker_question: null,
+      counterpart_aura: null,
+      safe_hours_verified: true,
     });
+  });
+
+  it("exposes counterpart_aura while active and clears it to null when closed or declined", () => {
+    const withAura = { ...record(), counterpartAura: "dusk_iris" as const };
+    expect(invitationView(withAura, NOW).counterpart_aura).toBe("dusk_iris");
+    expect(
+      invitationView({ ...record({ status: "declined" }), counterpartAura: "dusk_iris" }, NOW)
+        .counterpart_aura,
+    ).toBeNull();
+    expect(invitationView(withAura, LATER).counterpart_aura).toBeNull();
   });
 
   it("drops the deadline once no answer is possible", () => {

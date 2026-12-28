@@ -156,3 +156,93 @@ tests:
       - eval_time: 25m
         alertname: ApiSlowRequests
         exp_alerts: []
+
+  # Payment webhook amount/currency mismatch alerts immediately and clears after 10m; normal processed/duplicate callbacks never alert.
+  - interval: 1m
+    input_series:
+      - series: 'serendipity_payment_webhook_events_total{job="serendipity-api", outcome="processed"}'
+        values: "0+10x20"
+      - series: 'serendipity_payment_webhook_events_total{job="serendipity-api", outcome="mismatch"}'
+        values: "0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: PaymentWebhookMismatch
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: PaymentWebhookMismatch
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: serendipity-api
+            exp_annotations:
+              summary: Payment webhook amount or currency mismatch detected
+              description: A payment/refund webhook payload disagreed with stored order amount or currency and was refused.
+      - eval_time: 16m
+        alertname: PaymentWebhookMismatch
+        exp_alerts: []
+
+  # Payment webhook signature rejection spike: 2 rejections stays quiet; >=5 in 5m fires warning.
+  - interval: 1m
+    input_series:
+      - series: 'serendipity_payment_webhook_events_total{job="serendipity-api", outcome="rejected"}'
+        values: "0 1 2 2 2 2 4 6 8 8 8 8 8 8 8"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: PaymentWebhookRejectedSpike
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: PaymentWebhookRejectedSpike
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: serendipity-api
+            exp_annotations:
+              summary: Repeated payment webhook signature/timestamp rejections
+              description: At least 5 payment webhook requests failed signature or freshness validation within 5 minutes.
+      - eval_time: 14m
+        alertname: PaymentWebhookRejectedSpike
+        exp_alerts: []
+
+  # High-risk Trust & Safety hold pages on-call immediately.
+  - interval: 1m
+    input_series:
+      - series: 'serendipity_safety_events_total{job="serendipity-api", event="high_risk_hold"}'
+        values: "0 0 1 1 1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: SafetyHighRiskHoldTriggered
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: SafetyHighRiskHoldTriggered
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: serendipity-api
+            exp_annotations:
+              summary: High-risk Trust & Safety report triggered an immediate match hold
+              description: A high-risk safety report placed an account on match hold and awaits operator review in /v1/admin/reports.
+      - eval_time: 9m
+        alertname: SafetyHighRiskHoldTriggered
+        exp_alerts: []
+
+  # Staff RBAC perimeter: >=5 denied /v1/admin/* attempts in 5m alerts; isolated 401/403 does not.
+  - interval: 1m
+    input_series:
+      - series: 'serendipity_admin_actions_total{job="serendipity-api", action="denied"}'
+        values: "0 1 1 1 1 3 6 7 7 7 7 7 7 7"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: AdminAuthDeniedSpike
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: AdminAuthDeniedSpike
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: serendipity-api
+            exp_annotations:
+              summary: Repeated unauthorized /v1/admin/* access attempts denied
+              description: At least 5 unauthenticated or non-staff requests to /v1/admin/* were rejected within 5 minutes.
+      - eval_time: 13m
+        alertname: AdminAuthDeniedSpike
+        exp_alerts: []

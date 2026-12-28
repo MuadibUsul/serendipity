@@ -36,6 +36,8 @@ export type DateEvent =
   | { readonly type: "VERIFIER_PASSED" }
   | { readonly type: "VERIFIER_REJECTED" }
   | { readonly type: "INVITES_SENT" }
+  /** The booking service schedules a verified pair without recording user responses. */
+  | { readonly type: "MATCH_ARRANGED"; readonly paidBooking: boolean }
   | { readonly type: "PARTY_ACCEPTED"; readonly party: Party }
   | { readonly type: "PAYMENTS_OPENED" }
   | { readonly type: "PARTY_PAID"; readonly party: Party }
@@ -80,6 +82,7 @@ export function mayDispatch(actor: Actor, event: DateEvent): boolean {
     case "VERIFIER_PASSED":
     case "VERIFIER_REJECTED":
       return isSystem(actor, "verifier");
+    case "MATCH_ARRANGED":
     case "INVITES_SENT":
     case "PAYMENTS_OPENED":
     case "BOOKING_CONFIRMED":

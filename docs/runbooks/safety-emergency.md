@@ -1,61 +1,65 @@
-# Runbook: safety reports and emergencies
+# Runbook: Safety Reports, Holds & Emergencies
 
-Owner: the safety on-call. Applies to: China pilot. Related: [ADR-0022](../adr/0022-reports-and-bans.md).
+Owner: Trust & Safety On-Call. Applies to: North America launch (`US / Canada`) & regional pilots.
+Related: [ADR-0022](../adr/0022-reports-and-bans.md), [`production-go-live.md`](production-go-live.md).
 
-The app never decides about a person on its own. It holds and queues; a person decides.
+The platform never issues a permanent human verdict automatically. Automated safeguards place immediate protective holds and isolate both accounts; a trained human reviewer decides and records an audited reason.
 
-## 1. Someone is in danger now
+---
 
-1. The app's help button shows the emergency numbers: 110 police, 120 ambulance. Tell the person to
-   call them first. We are not an emergency service.
-2. If the person reaches us during or right after a date, stay with them on the line until they are
-   safe or emergency services take over.
-3. File or find the report, then follow §2 as a high-risk case.
+## 1. Someone Is in Immediate Physical Danger
 
-## 2. A high-risk report (threat or violence, sexual misconduct, stalking, suspected minor)
+1. The in-app **Safety Help** sheet displays local emergency numbers (**911** in North America; **110** police / **120** ambulance in mainland China). Instruct the person to call emergency services and alert partner venue staff immediately—Serendip is not an emergency dispatch service.
+2. If the participant contacts Trust & Safety during or immediately after a date, stay with them on the support channel until they confirm they are in a safe location or emergency services take over.
+3. Locate or file the associated date report and escalate immediately under §2 as a P0 High-Risk case.
 
-What the system already did, automatically:
+---
 
-- The reported person is held from matching (`users.match_hold_at`).
-- Chat between the two is closed.
-- The two can never be matched again (`user_blocks`).
+## 2. P0 High-Risk Reports (`threat_or_violence`, `sexual_misconduct`, `stalking`, `minor_suspected`)
 
-Within **2 hours**, the on-call:
+### Automated Protective Actions Already Applied on Submission
 
-1. Takes the oldest open high-risk report from the queue (`queue()`; high risk comes first).
-2. Reads the category and details. Asks the reporter for more only through the app's support
-   channel, never by calling from a personal phone.
-3. Decides:
-   - `suspend` when the report is credible. The account is suspended, and sign-in and chat stop.
-   - `warn` when the report is real but minor. The hold is released.
-   - `dismiss` when the report is unfounded. The hold is released.
-4. A suspected minor is always `suspend`, pending identity review with the verification vendor.
-5. If the report describes a crime, tell the reporter how to go to the police. Hand data to the
-   authorities only on a lawful request, through legal.
+- The reported account is immediately held from matching (`users.match_hold_at`).
+- Shared chat and contact exchange between the two participants are permanently closed.
+- A permanent bilateral block (`user_blocks`) prevents the pair from ever matching again.
 
-## 3. A standard report
+### On-Call SLA: Decide Within **2 Hours**
 
-Decide within **3 days**. Nobody is held while a standard report is open, but the two are already
-blocked from meeting again.
+1. Authenticate into the **Serendip Operations & Trust Console** (`@serendipity/admin`) using either a registered staff phone (`user_id` listed in `ADMIN_USER_IDS`) or a rotated break-glass bearer token (`ADMIN_OPERATOR_TOKENS >= 32 bytes`), verified live via `GET /v1/admin/me`. Open the oldest `open` P0 ticket in the **Trust & Safety Queue** (`GET /v1/admin/reports`, pseudonymous `usr_<10hex>` references only).
+2. Review the report category, date/venue context, and reporter details. Request clarification from the reporter **only** through official Serendip support channels (`support@serendip.app` or in-app ticket)—never from a personal phone or personal email.
+3. Execute an audited decision via `POST /v1/admin/reports/:id/resolve` (requires mandatory operator audit reason of **8–500 characters** + double-action confirmation for critical actions):
+   - `uphold` / `suspend` — credible high-risk violation. Transitions report to `actioned`, suspends the reported account (revokes sessions, blocks sign-in and chat), and sets the reporter's status view (`GET /v1/me/reports`) to `handled`.
+   - `under_review` — requires corroboration before final verdict. Keeps report `open` with `review_stage: "under_review"` while enforcing an active protective match hold on the subject.
+   - `warn` — confirmed minor policy breach. Transitions report to `actioned`, records formal warning, and releases the temporary match hold (pair block remains permanent).
+   - `dismiss` — unfounded report. Transitions report to `dismissed` and releases the match hold (pair block remains permanent).
+4. **Venue or Emergency Date Cancellation (`POST /v1/admin/dates/:id/force-majeure`):** If a venue emergency or safety incident requires cancelling an active confirmed date, trigger **Force-Majeure 100% Refund** (`reason` 8–500 chars) from the **Dates & Invites** tab to refund 100% of all paid AA orders (`tier: "full_force_majeure"`) and notify participants via lock-screen-safe push notifications.
+5. **`minor_suspected` Rule:** Always choose `uphold` (`suspend`) immediately pending verification audit with our licensed 18+ KYC provider.
+6. **Law Enforcement & Shift Audit Export:** If a report describes criminal conduct, inform the reporter how to contact local police. Disclose platform records to law enforcement **only** upon valid legal process reviewed by legal counsel. Export shift actions via **Export Audit CSV / JSON** at shift handoff.
 
-## 4. Appeals
+---
 
-A suspended person cannot sign in, so they appeal through the support email or phone line.
+## 3. P1 Standard Reports (`harassment`, `fake_identity`, `scam`, `no_show`, `inappropriate_content`, `felt_unsafe`, `other`)
 
-1. Record the appeal (`recordAppeal`) with their own words.
-2. A **different** staff member from the one who suspended decides within **7 days**:
-   - `upheld`: the account stays suspended;
-   - `overturned`: the account is restored, unless another suspension stands against it.
-3. Tell the person the outcome. Never tell them who reported them or what was said.
+- **On-Call SLA:** Decide within **72 hours (3 days)**.
+- Standard reports permanently block the pair from future matching immediately upon submission, without placing an automatic global match hold prior to human review.
 
-## 5. What we never do
+---
 
-- Tell the reported person who reported them, or quote the report.
-- Tell the reporter what happened to the other person's account.
-- Contact anyone off-platform with their personal details.
-- Act on a single unverified report as if it were proven. Suspend only after reading it.
+## 4. Appeals & Two-Person Separation of Duties
 
-## Open items for the owner
+A suspended user cannot sign into the app and submits appeals via `support@serendip.app`.
 
-- Staff accounts and who may decide; whether a suspension needs two people.
-- The support channel for appeals: email address, phone line and hours.
+1. Log the user's written statement verbatim in the appeal record (`recordAppeal`).
+2. **Separation of Duties:** A **different** Trust & Safety reviewer from the operator who issued the initial suspension must decide within **7 days**:
+   - `upheld` — suspension remains active.
+   - `overturned` — transitions report to `overturned` and restores the account to `active` (unless an independent suspension from another report still stands).
+3. Notify the appellant of the outcome (`upheld` or `overturned`) via `support@serendip.app`.
+
+---
+
+## 5. Strict Confidentiality Rules (What We Never Do)
+
+- **Never** tell a reported or appealing user who reported them, which date triggered a multi-date hold if avoidable, or quote the report text.
+- **Never** tell the reporter what disciplinary action was taken against the other person's account (reporters see only `received` -> `handled`).
+- **Never** contact any user off-platform using personal accounts or export unredacted PII to local workstations.
+- **Never** store raw government ID images during age-verification escalations—re-verify exclusively via signed KYC provider sessions.

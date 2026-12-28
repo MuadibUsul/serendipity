@@ -1,7 +1,6 @@
-# Alert rules for the API (ser-p01-07a, ADR-0006). They expect the scrape job
-# to be named serendipity-api. The monitoring stack that loads them and routes
-# the alerts arrives with hosting (ser-p01-07, after ser-p01-02b). Tested with
-# promtool: npm run test:alerts (alerts.test.yml).
+# Alert rules for the API (ser-p01-07a, ADR-0006, and Round 2 commercial/safety/RBAC observability).
+# They expect the scrape job to be named `serendipity-api` (`infra/monitoring/prometheus.yml`).
+# Tested with promtool (`npm run test:alerts`) and `services/api/src/alert-rules.test.ts`.
 groups:
   - name: serendipity-api
     rules:
@@ -62,3 +61,39 @@ groups:
         annotations:
           summary: API P95 latency is over 400 ms
           description: The 95th percentile of request duration has exceeded the 400 ms target for 10 minutes.
+
+      # Financial integrity: any signed webhook whose amount or currency disagrees with app.payment_orders.
+      - alert: PaymentWebhookMismatch
+        expr: sum by (job) (increase(serendipity_payment_webhook_events_total{job="serendipity-api", outcome="mismatch"}[10m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Payment webhook amount or currency mismatch detected
+          description: A payment/refund webhook payload disagreed with stored order amount or currency and was refused.
+
+      # Secret drift or replay/spoofing probe against payment webhook endpoint.
+      - alert: PaymentWebhookRejectedSpike
+        expr: sum by (job) (increase(serendipity_payment_webhook_events_total{job="serendipity-api", outcome="rejected"}[5m])) >= 5
+        labels:
+          severity: warning
+        annotations:
+          summary: Repeated payment webhook signature/timestamp rejections
+          description: At least 5 payment webhook requests failed signature or freshness validation within 5 minutes.
+
+      # Trust & Safety P0 SLA (<15m): immediate match hold placed due to high-risk user report.
+      - alert: SafetyHighRiskHoldTriggered
+        expr: sum by (job) (increase(serendipity_safety_events_total{job="serendipity-api", event="high_risk_hold"}[5m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: High-risk Trust & Safety report triggered an immediate match hold
+          description: A high-risk safety report placed an account on match hold and awaits operator review in /v1/admin/reports.
+
+      # Staff RBAC perimeter: repeated unauthorized attempts against /v1/admin/*.
+      - alert: AdminAuthDeniedSpike
+        expr: sum by (job) (increase(serendipity_admin_actions_total{job="serendipity-api", action="denied"}[5m])) >= 5
+        labels:
+          severity: warning
+        annotations:
+          summary: Repeated unauthorized /v1/admin/* access attempts denied
+          description: At least 5 unauthenticated or non-staff requests to /v1/admin/* were rejected within 5 minutes.

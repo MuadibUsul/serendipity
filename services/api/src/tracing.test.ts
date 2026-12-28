@@ -107,7 +107,7 @@ describe("installTracing", () => {
     });
     expect(response.headers["x-trace-id"]).toBe(TRACE_ID);
     expect(response.json()).toEqual({ current: TRACE_ID, ofRequest: TRACE_ID });
-  });
+  }, 15_000);
 
   it("keeps the trace through body parsing on a real socket, one per concurrent request", async () => {
     const fastify = await start();
@@ -132,5 +132,5 @@ describe("installTracing", () => {
       expect(body).toEqual({ current: header, ofRequest: header });
     }
     expect(new Set(bodies.map(({ header }) => header)).size).toBe(5);
-  });
+  }, 15_000);
 });

@@ -1,0 +1,371 @@
+# Hardened production stack for Serendipity on a shared ~4 GB RAM Linux VPS.
+#
+# CRITICAL DEPLOYMENT RULE:
+#   NEVER run `docker build`, `docker compose build`, `npm ci`, or `npm run build` on the VPS!
+#   There are ZERO `build:` directives in this file by design.
+#   All images MUST be built locally for `linux/amd64` on a developer/CI machine
+#   (`infra/scripts/build-prod-images.ps1` or `infra/scripts/build-prod-images.sh`),
+#   transferred via `docker save` -> upload -> `docker load` (or container registry),
+#   and started via `infra/scripts/deploy-prebuilt-remote.sh`:
+#
+#     docker compose -f infra/docker/compose.prod.yml --env-file .env.prod up -d --wait postgres
+#     docker compose -f infra/docker/compose.prod.yml --env-file .env.prod --profile ops run --rm migrate up
+#     docker compose -f infra/docker/compose.prod.yml --env-file .env.prod up -d --wait api worker admin website
+
+name: serendipity-prod
+
+services:
+  # Isolated PostgreSQL 17 + PostGIS 3 + pgvector 0.8 (tuned for shared ~4 GB RAM VPS).
+  # Attached ONLY to `db_internal` (`internal: true`) with ZERO host port bindings (never exposed to 0.0.0.0).
+  postgres:
+    image: ${IMAGE_PREFIX:-serendipity}-postgres:${POSTGRES_IMAGE_TAG:-17}
+    pull_policy: ${IMAGE_PULL_POLICY:-missing}
+    restart: unless-stopped
+    shm_size: 128m
+    mem_limit: ${PG_MEM_LIMIT:-640m}
+    memswap_limit: ${PG_MEM_LIMIT:-640m}
+    cpus: 1.0
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-serendipity_owner}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required (must not be dev password)}
+      POSTGRES_DB: ${POSTGRES_DB:-serendipity_prod}
+      APP_DB_USER: ${APP_DB_USER:-}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-}
+    command:
+      - "postgres"
+      - "-c"
+      - "max_connections=${PG_MAX_CONNECTIONS:-40}"
+      - "-c"
+      - "shared_buffers=${PG_SHARED_BUFFERS:-256MB}"
+      - "-c"
+      - "effective_cache_size=${PG_EFFECTIVE_CACHE_SIZE:-768MB}"
+      - "-c"
+      - "work_mem=${PG_WORK_MEM:-4MB}"
+      - "-c"
+      - "maintenance_work_mem=${PG_MAINTENANCE_WORK_MEM:-64MB}"
+      - "-c"
+      - "wal_buffers=8MB"
+      - "-c"
+      - "min_wal_size=128MB"
+      - "-c"
+      - "max_wal_size=512MB"
+      - "-c"
+      - "checkpoint_completion_target=0.9"
+      - "-c"
+      - "random_page_cost=1.1"
+      - "-c"
+      - "log_min_duration_statement=500"
+    volumes:
+      - pgdata_prod:/var/lib/postgresql/data
+    networks:
+      db_internal:
+        aliases:
+          - db.serendipity.internal
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 6
+    logging:
+      driver: json-file
+      options:
+        max-size: "25m"
+        max-file: "3"
+
+  # Self-contained one-shot schema migration runner (requires ZERO source files or node_modules on VPS).
+  migrate:
+    image: ${IMAGE_PREFIX:-serendipity}-migrate:${IMAGE_TAG:-latest}
+    pull_policy: ${IMAGE_PULL_POLICY:-missing}
+    profiles: ["ops"]
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      APP_ENV: prod
+      NODE_OPTIONS: "--enable-source-maps --max-old-space-size=192"
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      MIGRATE_DATABASE_URL: ${MIGRATE_DATABASE_URL:-}
+      SECRET_STORE: ${SECRET_STORE:?SECRET_STORE is required}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    networks:
+      - db_internal
+      - app_edge
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
+
+  # Modular Fastify/NestJS business API (bound strictly to 127.0.0.1 behind host TLS reverse proxy).
+  api:
+    image: ${IMAGE_PREFIX:-serendipity}-api:${IMAGE_TAG:-latest}
+    pull_policy: ${IMAGE_PULL_POLICY:-missing}
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: ${API_MEM_LIMIT:-512m}
+    memswap_limit: ${API_MEM_LIMIT:-512m}
+    cpus: 1.0
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      APP_ENV: prod
+      NODE_ENV: production
+      NODE_OPTIONS: ${API_NODE_OPTIONS:---enable-source-maps --max-old-space-size=384}
+      HOST: 0.0.0.0
+      PORT: 4000
+      SHUTDOWN_DELAY_MS: ${SHUTDOWN_DELAY_MS:-10000}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      DB_POOL_MAX: ${DB_POOL_MAX:-8}
+      SECRET_STORE: ${SECRET_STORE:?SECRET_STORE is required}
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required (>= 32 bytes)}
+      CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS is required (https:// origins)}
+      TRUST_PROXY: ${TRUST_PROXY:-127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128}
+      BODY_LIMIT_BYTES: ${BODY_LIMIT_BYTES:-262144}
+      RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-120}
+      RATE_LIMIT_WINDOW_MS: ${RATE_LIMIT_WINDOW_MS:-60000}
+      FEATURE_A2A_NEGOTIATION: ${FEATURE_A2A_NEGOTIATION:-true}
+      FEATURE_PAID_BOOKING: ${FEATURE_PAID_BOOKING:-false}
+      FEATURE_LIVE_CHAT: ${FEATURE_LIVE_CHAT:-true}
+      FEATURE_VISUAL_MATCHING: ${FEATURE_VISUAL_MATCHING:-false}
+      FEATURE_REQUIRE_KYC: ${FEATURE_REQUIRE_KYC:-false}
+      SMS_PROVIDER_URL: ${SMS_PROVIDER_URL:-}
+      SMS_PROVIDER_KEY: ${SMS_PROVIDER_KEY:-}
+      SMS_PROVIDER_NAME: ${SMS_PROVIDER_NAME:-http-sms}
+      IDENTITY_PROVIDER_URL: ${IDENTITY_PROVIDER_URL:-}
+      IDENTITY_PROVIDER_KEY: ${IDENTITY_PROVIDER_KEY:-}
+      IDENTITY_WEBHOOK_SECRET: ${IDENTITY_WEBHOOK_SECRET:-}
+      IDENTITY_PROVIDER_NAME: ${IDENTITY_PROVIDER_NAME:-http-kyc}
+      PAYMENT_PROVIDER_URL: ${PAYMENT_PROVIDER_URL:-}
+      PAYMENT_PROVIDER_KEY: ${PAYMENT_PROVIDER_KEY:-}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-}
+      PAYMENT_PROVIDER_NAME: ${PAYMENT_PROVIDER_NAME:-http-pay}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_API_BASE_URL: ${AI_API_BASE_URL:-https://api.openai.com/v1}
+      AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
+      ADMIN_USER_IDS: ${ADMIN_USER_IDS:-}
+      ADMIN_OPERATOR_TOKENS: ${ADMIN_OPERATOR_TOKENS:-}
+      PUSH_WEBHOOK_URL: ${PUSH_WEBHOOK_URL:-https://exp.host/--/api/v2/push/send}
+      PUSH_WEBHOOK_KEY: ${PUSH_WEBHOOK_KEY:-}
+      EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
+      MEDIA_BUCKET: ${MEDIA_BUCKET:-}
+      MEDIA_KMS_KEY_ID: ${MEDIA_KMS_KEY_ID:-}
+      AWS_REGION: ${AWS_REGION:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+    ports:
+      - "${API_BIND:-127.0.0.1:4000}:4000"
+    networks:
+      - db_internal
+      - app_edge
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "--max-old-space-size=32",
+          "-e",
+          "fetch('http://127.0.0.1:4000/readyz').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 3s
+      start_period: 15s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "30m"
+        max-file: "3"
+
+  # Background matching, A2A negotiation, invitation/payment expiry, and check-in settlement worker.
+  worker:
+    image: ${IMAGE_PREFIX:-serendipity}-worker:${IMAGE_TAG:-latest}
+    pull_policy: ${IMAGE_PULL_POLICY:-missing}
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: ${WORKER_MEM_LIMIT:-320m}
+    memswap_limit: ${WORKER_MEM_LIMIT:-320m}
+    cpus: 0.5
+    pids_limit: 96
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      APP_ENV: prod
+      NODE_ENV: production
+      NODE_OPTIONS: ${WORKER_NODE_OPTIONS:---enable-source-maps --max-old-space-size=224}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      DB_POOL_MAX: ${WORKER_DB_POOL_MAX:-3}
+      SECRET_STORE: ${SECRET_STORE:?SECRET_STORE is required}
+      WORKER_INTERVAL_MS: ${WORKER_INTERVAL_MS:-30000}
+      WORKER_HEARTBEAT_FILE: /tmp/serendipity-worker.heartbeat
+      FEATURE_A2A_NEGOTIATION: ${FEATURE_A2A_NEGOTIATION:-true}
+      FEATURE_PAID_BOOKING: ${FEATURE_PAID_BOOKING:-false}
+      FEATURE_LIVE_CHAT: ${FEATURE_LIVE_CHAT:-true}
+      FEATURE_VISUAL_MATCHING: ${FEATURE_VISUAL_MATCHING:-false}
+      FEATURE_REQUIRE_KYC: ${FEATURE_REQUIRE_KYC:-false}
+      PUSH_WEBHOOK_URL: ${PUSH_WEBHOOK_URL:-https://exp.host/--/api/v2/push/send}
+      PUSH_WEBHOOK_KEY: ${PUSH_WEBHOOK_KEY:-}
+      EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - db_internal
+      - app_edge
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "--max-old-space-size=32",
+          "-e",
+          "const fs=require('node:fs');const f=process.env.WORKER_HEARTBEAT_FILE||'/tmp/serendipity-worker.heartbeat';const max=Math.max(120000,(Number(process.env.WORKER_INTERVAL_MS)||30000)*3);const ts=Number(fs.readFileSync(f,'utf8').trim());process.exit(Date.now()-ts<=max?0:1)",
+        ]
+      interval: 30s
+      timeout: 3s
+      start_period: 15s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "25m"
+        max-file: "3"
+
+  # Prebuilt Admin & Trust Operations Console (unprivileged Nginx + `/api/*` reverse proxy to `api:4000`).
+  admin:
+    image: ${IMAGE_PREFIX:-serendipity}-admin:${IMAGE_TAG:-latest}
+    pull_policy: ${IMAGE_PULL_POLICY:-missing}
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /tmp
+    mem_limit: 64m
+    memswap_limit: 64m
+    cpus: 0.25
+    pids_limit: 64
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${ADMIN_BIND:-127.0.0.1:8083}:8080"
+    networks:
+      - app_edge
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 20s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "15m"
+        max-file: "3"
+
+  # Prebuilt public marketing & legal website (unprivileged Nginx, airgapped from `db_internal` & `app_edge`).
+  website:
+    image: ${IMAGE_PREFIX:-serendipity}-website:${IMAGE_TAG:-latest}
+    pull_policy: ${IMAGE_PULL_POLICY:-missing}
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /tmp
+    mem_limit: 64m
+    memswap_limit: 64m
+    cpus: 0.25
+    pids_limit: 64
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${WEBSITE_BIND:-127.0.0.1:8082}:8080"
+    networks:
+      - web_public
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 20s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "15m"
+        max-file: "3"
+
+  # Optional lightweight Prometheus scraper & alert rule evaluator (`--profile monitoring`).
+  prometheus:
+    image: prom/prometheus:v3.15.1
+    pull_policy: ${IMAGE_PULL_POLICY:-missing}
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 192m
+    memswap_limit: 192m
+    cpus: 0.25
+    pids_limit: 64
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=7d"
+      - "--storage.tsdb.retention.size=512MB"
+      - "--web.listen-address=0.0.0.0:9090"
+    volumes:
+      - ../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "${PROMETHEUS_BIND:-127.0.0.1:9090}:9090"
+    networks:
+      - app_edge
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/healthy"]
+      interval: 30s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "15m"
+        max-file: "2"
+
+networks:
+  db_internal:
+    driver: bridge
+    internal: true
+  app_edge:
+    driver: bridge
+  web_public:
+    driver: bridge
+
+volumes:
+  pgdata_prod:
+  prometheus_data:

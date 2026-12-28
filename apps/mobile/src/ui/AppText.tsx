@@ -14,7 +14,7 @@ export interface AppTextProps {
   readonly heading?: boolean;
   /** Announced when it appears (errors, confirmations). */
   readonly live?: "polite" | "assertive";
-  readonly align?: "left" | "center";
+  readonly align?: "left" | "center" | "right";
   readonly children: ReactNode;
 }
 

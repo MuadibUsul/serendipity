@@ -4,13 +4,14 @@
  *
  * Deterministic and pure: no I/O, no model, no score. A pair passes only when
  * every gate holds for both people and every hard rule holds in both
- * directions. Anything missing, unknown or unreadable is a refusal.
+ * directions (including the `10:00–21:30` Hard Safety Window). Anything
+ * missing, unknown or unreadable is a refusal.
  *
  * The reasons are internal (audit, `candidate_pairs.filter_reason`, tuning).
  * They are never shown to either person or to an agent: a reason such as
  * `blocked_the_other` or `dealbreaker` would disclose the other person.
  */
-import { longestSharedMinutes, readHardRules } from "./rules.js";
+import { findSafeDateSlot, readHardRules } from "./rules.js";
 import type { HardRules, Money, ProfileProblem } from "./rules.js";
 
 export const ACCOUNT_STATUSES = ["pending", "active", "paused", "suspended", "deleted"] as const;
@@ -25,9 +26,7 @@ export interface Candidate {
   /** `identity.eligible(user)`: adult and real person, current (ser-p01-04a). */
   readonly identityEligible: boolean;
   /**
-   * Age in whole years, or `null` when it is not known. Where it comes from
-   * (the verification vendor's verdict or a confirmed profile fact) is an
-   * open owner decision; unknown always rejects.
+   * Age in whole years, or `null` when it is not known. Unknown always rejects.
    */
   readonly age: number | null;
   /**
@@ -48,7 +47,7 @@ export interface Candidate {
 }
 
 export interface PairContext {
-  /** How long a date lasts: the shared weekly time must be at least this long. */
+  /** How long a date lasts: the shared safe weekly time must be at least this long. */
   readonly dateLengthMinutes: number;
   /**
    * The cheapest package each person would pay for in the pair's region, or
@@ -88,6 +87,8 @@ export type PersonCode =
   | "age_range_excludes"
   /** This person does not accept the other's relationship goal. */
   | "goal_not_accepted"
+  /** This person's confirmed `seeking.genders` does not include the other's `self.gender`. */
+  | "gender_not_accepted"
   /** This person's budget ceiling is below the cheapest package. */
   | "budget_below_package"
   /** One of this person's dealbreakers is among the other's confirmed self tags. */
@@ -139,6 +140,12 @@ function directed(
   if (!mine.seekingRelationshipGoals.includes(theirs.relationshipGoal)) {
     refusals.push({ side, code: "goal_not_accepted" });
   }
+  if (
+    mine.seekingGenders !== undefined &&
+    (theirs.gender === undefined || !mine.seekingGenders.includes(theirs.gender))
+  ) {
+    refusals.push({ side, code: "gender_not_accepted" });
+  }
   if (mine.seekingDealbreakers.some((tag) => them.confirmedSelfTags.includes(tag))) {
     refusals.push({ side, code: "dealbreaker" });
   }
@@ -184,7 +191,7 @@ export function decidePair(a: Candidate, b: Candidate, context: PairContext): Pa
     const ra = rulesA.rules;
     const rb = rulesB.rules;
     if (ra.cityRegion !== rb.cityRegion) refusals.push({ side: "pair", code: "region_mismatch" });
-    if (longestSharedMinutes(ra.availability, rb.availability) < context.dateLengthMinutes) {
+    if (findSafeDateSlot(ra.availability, rb.availability, context.dateLengthMinutes) === null) {
       refusals.push({ side: "pair", code: "no_shared_time" });
     }
     refusals.push(...budgetRefusals(ra, rb, context.cheapestPackagePerPerson));

@@ -3,31 +3,88 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { AccessibilityInfo, Animated, Easing, Platform } from "react-native";
 
-/** Whether the person asked the system for less motion; until known, assume yes. */
+interface MediaQueryListLike {
+  readonly matches: boolean;
+  addEventListener?(type: "change", listener: (event: { readonly matches: boolean }) => void): void;
+  removeEventListener?(
+    type: "change",
+    listener: (event: { readonly matches: boolean }) => void,
+  ): void;
+  addListener?(listener: (event: { readonly matches: boolean }) => void): void;
+  removeListener?(listener: (event: { readonly matches: boolean }) => void): void;
+}
+
+function getWebReducedMotionQuery(): MediaQueryListLike | null {
+  if (Platform.OS !== "web") return null;
+  const win = globalThis as { matchMedia?: (query: string) => MediaQueryListLike };
+  if (typeof win.matchMedia !== "function") return null;
+  try {
+    return win.matchMedia("(prefers-reduced-motion: reduce)");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether the person asked the system for less motion (checking both native
+ * `AccessibilityInfo.isReduceMotionEnabled` and web `prefers-reduced-motion`).
+ * Until known, assumes `true` so motion never flashes before preference hydration.
+ */
 export function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(true);
+  const [reduced, setReduced] = useState<boolean>(() => {
+    const mql = getWebReducedMotionQuery();
+    return mql !== null ? mql.matches : true;
+  });
+
   useEffect(() => {
     let live = true;
+    const mql = getWebReducedMotionQuery();
+    const onMediaChange = (event: { readonly matches: boolean }) => {
+      if (live) setReduced(event.matches);
+    };
+
+    if (mql !== null) {
+      if (typeof mql.addEventListener === "function") {
+        mql.addEventListener("change", onMediaChange);
+      } else if (typeof mql.addListener === "function") {
+        mql.addListener(onMediaChange);
+      }
+    }
+
     AccessibilityInfo.isReduceMotionEnabled().then(
       (value) => {
-        if (live) setReduced(value);
+        if (!live) return;
+        const webPrefersReduced = getWebReducedMotionQuery()?.matches === true;
+        setReduced(value || webPrefersReduced);
       },
       () => undefined,
     );
-    // react-native-web returns nothing where matchMedia is missing.
+
     let subscription: { remove: () => void } | undefined;
     try {
       subscription = AccessibilityInfo.addEventListener("reduceMotionChanged", (value) => {
-        setReduced(value);
+        if (live) {
+          const webPrefersReduced = getWebReducedMotionQuery()?.matches === true;
+          setReduced(value || webPrefersReduced);
+        }
       });
     } catch {
       subscription = undefined;
     }
+
     return () => {
       live = false;
       subscription?.remove();
+      if (mql !== null) {
+        if (typeof mql.removeEventListener === "function") {
+          mql.removeEventListener("change", onMediaChange);
+        } else if (typeof mql.removeListener === "function") {
+          mql.removeListener(onMediaChange);
+        }
+      }
     };
   }, []);
+
   return reduced;
 }
 

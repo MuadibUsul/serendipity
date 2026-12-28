@@ -103,6 +103,25 @@ describe("reporting", () => {
     expect(chat).toEqual({ kind: "refused", refusal: "blocked" });
   });
 
+  it("transitions an active CONFIRMED date immediately to SAFETY_HOLD on a high-risk report", async () => {
+    const { a, b, dateId } = await pair("CONFIRMED");
+    expect(
+      await safety.report(a, dateId, "threat_or_violence", "urgent threat", NOW),
+    ).toMatchObject({
+      kind: "received",
+      risk: "high",
+    });
+    expect(await user(b)).toEqual({ status: "active", held: true });
+    const { rows } = await admin.query<{
+      status: string;
+      revision: number;
+      machine_context: { heldFrom?: string | null };
+    }>("SELECT status, revision, machine_context FROM app.dates WHERE id = $1", [dateId]);
+    expect(rows[0]?.status).toBe("SAFETY_HOLD");
+    expect(rows[0]?.revision).toBe(1);
+    expect(rows[0]?.machine_context.heldFrom).toBe("CONFIRMED");
+  });
+
   it("only about someone the reporter had a date with", async () => {
     const { dateId } = await pair();
     const stranger = await pair();

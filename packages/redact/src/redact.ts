@@ -76,6 +76,9 @@ const PERSONAL_KEY_ENDINGS = [
   "nickname",
   "wechat",
   "wechatid",
+  "ssn",
+  "socialsecurity",
+  "employer",
 ];
 
 /**
@@ -122,6 +125,8 @@ const PATTERNS: readonly (readonly [RegExp, (match: string) => string])[] = [
   [/\d{17}[\dXx]/g, () => REDACTED],
   // Nine or more digits in a row: phone, ID and card numbers.
   [/\d{9,}/g, () => REDACTED],
+  // North American parenthesized phone numbers: (415) 555-2671, +1 (415) 555-2671.
+  [/(?<![\d+])(?:\+1[\s.-]?)?\(\d{3}\)[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)/g, () => REDACTED],
   // The same written in groups of 2-4 digits (+86 138-0013-8000,
   // 4111 1111 1111 1111) once the groups add up to nine digits or more.
   // Three short numbers in a row are treated the same way: they cannot be told

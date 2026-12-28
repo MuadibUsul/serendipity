@@ -1,0 +1,19 @@
+# Turnkey Prometheus scrape & rule configuration for `compose.prod.yml --profile monitoring`.
+# Matches the `serendipity-api` job name expected by `infra/monitoring/alerts.yml`.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 1m
+  external_labels:
+    service: serendipity
+    env: prod
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: serendipity-api
+    metrics_path: /metrics
+    scheme: http
+    static_configs:
+      - targets:
+          - api:4000

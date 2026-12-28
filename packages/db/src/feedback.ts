@@ -12,9 +12,10 @@ import type {
 } from "@serendipity/feedback";
 
 import { inAuditedTransaction } from "./audit.js";
-import { fileReport } from "./safety.js";
 import type { AuditedTransaction, TransactionPool } from "./audit.js";
+import { pgAgentMemoryRepository, resolveCounterpartLatentInDb } from "./memory.js";
 import type { Queryable } from "./queryable.js";
+import { fileReport } from "./safety.js";
 
 export type FeedbackOutcome =
   | { readonly kind: "answered"; readonly view: FeedbackView }
@@ -38,6 +39,9 @@ interface DateRow {
   end_at: Date | null;
   user_a: string;
   user_b: string;
+  machine_context?: {
+    latent_vectors?: { A?: unknown; B?: unknown };
+  } | null;
 }
 
 interface AnswerRow {
@@ -61,9 +65,15 @@ async function stateOf(
   userId: string,
   dateId: string,
   lock: boolean,
-): Promise<(FeedbackState & { users: readonly [string, string] }) | null> {
+): Promise<
+  | (FeedbackState & {
+      users: readonly [string, string];
+      machineContext: DateRow["machine_context"];
+    })
+  | null
+> {
   const { rows } = await db.query<DateRow>(
-    `SELECT status, end_at, user_a, user_b FROM app.dates
+    `SELECT status, end_at, user_a, user_b, machine_context FROM app.dates
      WHERE id = $1 AND (user_a = $2 OR user_b = $2)${lock ? " FOR UPDATE" : ""}`,
     [dateId, userId],
   );
@@ -80,6 +90,7 @@ async function stateOf(
     mine: toAnswer(answers.rows.find((row) => row.user_id === userId)),
     theirs: toAnswer(answers.rows.find((row) => row.user_id !== userId)),
     users: [date.user_a, date.user_b],
+    machineContext: date.machine_context ?? null,
   };
 }
 
@@ -130,6 +141,32 @@ export function pgFeedbackRepository(pool: TransactionPool & Queryable): Feedbac
           await audit(tx, "date.feedback.submitted", userId, dateId, {
             safety_concern: !answer.feltSafe,
           });
+          // Precision-weighted Kalman posterior update & zero-PII episodic memory write
+          {
+            const [a, b] = state.users;
+            const otherUserId = a === userId ? b : a;
+            const otherParty = a === userId ? "B" : "A";
+            const cachedVector = state.machineContext?.latent_vectors?.[otherParty];
+            const counterpartLatent = await resolveCounterpartLatentInDb(
+              tx.db,
+              otherUserId,
+              cachedVector,
+            );
+            await pgAgentMemoryRepository(tx.db).recordObservation({
+              userId,
+              now,
+              sourceRef: dateId,
+              observation: {
+                kind: "post_date_feedback",
+                counterpartLatent,
+                feltSafe: answer.feltSafe,
+                comfort: answer.comfort,
+                wantsToContinue: answer.wantsToContinue,
+                energyAfter: answer.energyAfter,
+                feltUnexpectedSpark: answer.feltUnexpectedSpark,
+              },
+            });
+          }
           if (!answer.feltSafe) {
             // "I did not feel safe" goes to the safety team as a report (ADR-0022).
             const [a, b] = state.users;
@@ -143,7 +180,17 @@ export function pgFeedbackRepository(pool: TransactionPool & Queryable): Feedbac
             });
           }
           const next = { ...state, mine: answer };
-          if (isMutual(next.mine, next.theirs)) {
+          const mutual = isMutual(next.mine, next.theirs);
+          // Sovereign empirical chemistry & offline attendance signal (ADR-0024):
+          // records coarse comfort tier and bilateral completion without leaking
+          // either person's private yes/no answer.
+          await audit(tx, "feedback.chemistry_recorded", null, dateId, {
+            comfort_tier: answer.comfort >= 4 ? "high" : answer.comfort === 3 ? "neutral" : "low",
+            safety_clear: answer.feltSafe,
+            bilateral_complete: next.theirs !== null,
+            mutual_chemistry: mutual,
+          });
+          if (mutual) {
             const [a, b] = state.users;
             await tx.db.query(
               `INSERT INTO app.relationships (date_id, user_a, user_b, mutual_opt_in_at, chat_open)

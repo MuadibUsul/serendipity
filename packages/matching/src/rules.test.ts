@@ -173,4 +173,9 @@ describe("longestSharedMinutes", () => {
     const b = [window("mon", 600, 660), window("fri", 1140, 1320)];
     expect(longestSharedMinutes(a, b)).toBe(120);
   });
+
+  it("discards 21:30–10:00 late-night and early-morning stretches completely", () => {
+    const midnightOwls = [window("sat", 30, 240), window("sat", 1290, 1439)];
+    expect(longestSharedMinutes(midnightOwls, midnightOwls)).toBe(0);
+  });
 });

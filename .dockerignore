@@ -1,8 +1,26 @@
-# Build context for images built from the repository root (services/*/Dockerfile).
+# Build context for production & dev images built from repository root.
 .git
+.github
 **/node_modules
 **/dist
 **/coverage
+**/.expo
 *.tsbuildinfo
+
+# Never copy local or environment secret files into image layers.
 .env
 .env.*
+
+# Exclude tests, docs, DB backups, archives, and exported prebuilt image tarballs.
+tests
+docs
+infra/dist
+backups
+*.dump
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+*.log
+.DS_Store
+Thumbs.db

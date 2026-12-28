@@ -29,11 +29,14 @@ describe("contact swap", () => {
     );
     fc.assert(
       fc.property(fc.boolean(), card, card, (open, m, t) => {
-        const text = JSON.stringify(contactView(open, m, t));
-        if (t !== null && !(open && m !== null))
-          expect(text).not.toContain(JSON.stringify(t.value));
+        const view = contactView(open, m, t);
+        if (t !== null && !(open && m !== null)) {
+          expect("theirs" in view).toBe(false);
+          expect(view).toEqual(contactView(open, m, { kind: "other", value: "__sentinel__" }));
+        }
       }),
     );
+    expect(contactView(false, null, { kind: "wechat", value: ":" })).toEqual({ status: "closed" });
   });
 
   it("lets an offer be withdrawn only before the swap", () => {

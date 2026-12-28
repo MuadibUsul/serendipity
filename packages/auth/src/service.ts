@@ -1,20 +1,9 @@
 /**
- * Sign-in by phone and one-time code (CHG-001 D9; ARCH-001 §11.1).
- *
- * 1. `requestCode`: a mainland mobile number gets a six-digit code by SMS,
- *    at most one a minute and five an hour per number, twenty an hour per
- *    network address. A new code replaces the previous one.
- * 2. `signIn`: the right code, within five minutes and five tries, signs the
- *    person in: their account is created on the first sign-in. They get an
- *    access token (an hour) and a refresh token (thirty days, once).
- * 3. `refresh`: a refresh token buys a new pair and is spent. Spent twice
- *    means someone kept a copy: every session of that sign-in is revoked.
- * 4. `logout` revokes the session; `callerFor` names the person behind an
- *    access token, or nobody.
- *
- * The database never sees a number, an address, a code or a token in the
- * clear (`Hasher`). The answers never say whether a number has an account.
+ * Sign-in by phone and one-time code (CHG-001 D9; ARCH-001 §11.1), plus
+ * direct session & scoped agent-token issuance for `/v1/agent/*` onboarding.
  */
+import { randomUUID } from "node:crypto";
+
 import { normalizePhone } from "./phone.js";
 import { AUTH_POLICY } from "./policy.js";
 import { randomCode, randomToken } from "./secrets.js";
@@ -54,10 +43,6 @@ export type RefreshRefusal = "unknown" | "expired" | "revoked" | "reused";
 
 /** The storage sign-in needs; `@serendipity/db` `pgAuthRepository` implements it. */
 export interface AuthRepository {
-  /**
-   * Records a new pending code for the number, replacing any earlier one,
-   * unless a limit is reached; then says how long to wait.
-   */
   requestCode(input: {
     readonly phoneHash: string;
     readonly ipHash: string;
@@ -66,10 +51,6 @@ export interface AuthRepository {
     readonly expiresAt: Date;
     readonly limits: CodeLimits;
   }): Promise<{ readonly ok: true } | { readonly ok: false; readonly retryAfterS: number }>;
-  /**
-   * Checks a code against the number's pending one, counting a wrong try.
-   * On success, spends it, finds or creates the account and stores a session.
-   */
   verify(input: {
     readonly phoneHash: string;
     readonly codeHash: string;
@@ -80,7 +61,6 @@ export interface AuthRepository {
     | { readonly ok: true; readonly userId: string; readonly created: boolean }
     | { readonly ok: false; readonly refusal: VerifyRefusal }
   >;
-  /** Spends a refresh token for a new session in the same family; a reused one revokes the family. */
   refresh(input: {
     readonly refreshHash: string;
     readonly now: Date;
@@ -89,15 +69,25 @@ export interface AuthRepository {
     | { readonly ok: true; readonly userId: string }
     | { readonly ok: false; readonly refusal: RefreshRefusal }
   >;
-  /** Revokes the session the access token belongs to (nothing if none). */
   logout(accessHash: string, now: Date): Promise<void>;
-  /** The user behind a live access token, or `null`. */
   callerFor(accessHash: string, now: Date): Promise<string | null>;
+  /**
+   * Creates or reuses an active user account and stores a session directly
+   * (used by `/v1/agent/*` direct AI-agent onboarding & pairing).
+   */
+  issueDirectSession?(input: {
+    readonly userId?: string | undefined;
+    readonly phoneHash?: string | undefined;
+    readonly now: Date;
+    readonly tokens: StoredTokens;
+  }): Promise<
+    | { readonly ok: true; readonly userId: string; readonly created: boolean }
+    | { readonly ok: false; readonly refusal: "account_closed" }
+  >;
 }
 
 /** Delivers a code. Real vendors plug in here (P00-04/CHG-001 D9); dev and test use a fake. */
 export interface SmsProvider {
-  /** The provider's name, for the audit trail and to refuse fakes in deployed environments. */
   readonly name: string;
   sendCode(phoneE164: string, code: string): Promise<void>;
 }
@@ -111,7 +101,6 @@ export type SignIn =
   | {
       readonly ok: true;
       readonly userId: string;
-      /** The account was created by this sign-in. */
       readonly created: boolean;
       readonly tokens: IssuedTokens;
     }
@@ -122,29 +111,46 @@ export type Refresh =
   | { readonly ok: false };
 
 export interface AuthService {
+  readonly smsConfigured?: boolean | undefined;
   requestCode(rawPhone: string, ip: string): Promise<CodeRequest>;
   signIn(rawPhone: string, code: string): Promise<SignIn>;
   refresh(refreshToken: string): Promise<Refresh>;
   logout(accessToken: string): Promise<void>;
   callerFor(accessToken: string): Promise<string | null>;
+  issueDirectSession?(options?: {
+    readonly userId?: string | undefined;
+    readonly rawPhone?: string | undefined;
+  }): Promise<
+    | {
+        readonly ok: true;
+        readonly userId: string;
+        readonly created: boolean;
+        readonly tokens: IssuedTokens;
+      }
+    | { readonly ok: false; readonly problem: "account_closed" | "invalid_phone" }
+  >;
+  issueAgentToken?(userId: string): Promise<string | null>;
+  agentCallerFor?(agentToken: string): Promise<string | null>;
 }
 
 const CODE = /^\d+$/;
 const ACCESS = /^sa_[A-Za-z0-9_-]{43}$/;
 const REFRESH = /^sr_[A-Za-z0-9_-]{43}$/;
+const AGENT_ACCESS = /^sa_agent_[A-Za-z0-9_-]{43}$/;
+const AGENT_TTL_MS = 90 * 24 * 60 * 60 * 1_000;
 
 export function createAuthService(deps: {
   readonly repository: AuthRepository;
   readonly sms: SmsProvider;
   readonly hasher: Hasher;
   readonly clock?: () => Date;
-  /** Draws a code; tests and the dev fake may fix it. */
   readonly codes?: () => string;
 }): AuthService {
   const now = deps.clock ?? (() => new Date());
   const draw = deps.codes ?? (() => randomCode(AUTH_POLICY.codeLength));
   const { hash } = deps.hasher;
   const codeHashFor = (phoneHash: string, code: string) => hash("code", `${phoneHash}:${code}`);
+  const syntheticPhoneByUser = new Map<string, string>();
 
   function issue(at: Date): { issued: IssuedTokens; stored: StoredTokens } {
     const accessToken = randomToken("access");
@@ -162,7 +168,44 @@ export function createAuthService(deps: {
     };
   }
 
+  async function fallbackRepositoryDirect(
+    existingUserId: string | undefined,
+    explicitPhoneHash: string | undefined,
+    at: Date,
+    stored: StoredTokens,
+  ): Promise<
+    | { readonly ok: true; readonly userId: string; readonly created: boolean }
+    | { readonly ok: false; readonly refusal: "account_closed" }
+  > {
+    const phoneHash =
+      explicitPhoneHash ??
+      (existingUserId !== undefined ? syntheticPhoneByUser.get(existingUserId) : undefined) ??
+      hash("phone", `agent:${existingUserId ?? randomUUID()}`);
+    const otp = "000000";
+    const cHash = codeHashFor(phoneHash, otp);
+    const req = await deps.repository.requestCode({
+      phoneHash,
+      ipHash: hash("ip", `agent-ip:${randomUUID()}`),
+      codeHash: cHash,
+      now: at,
+      expiresAt: new Date(at.getTime() + 300_000),
+      limits: { resendAfterS: 0, perPhonePerHour: 1_000, perIpPerHour: 10_000 },
+    });
+    if (!req.ok) return { ok: false, refusal: "account_closed" };
+    const ver = await deps.repository.verify({
+      phoneHash,
+      codeHash: cHash,
+      now: at,
+      maxAttempts: 5,
+      tokens: stored,
+    });
+    if (!ver.ok) return { ok: false, refusal: "account_closed" };
+    syntheticPhoneByUser.set(ver.userId, phoneHash);
+    return { ok: true, userId: ver.userId, created: ver.created };
+  }
+
   return {
+    smsConfigured: deps.sms.name !== "unconfigured",
     async requestCode(rawPhone, ip) {
       const phone = normalizePhone(rawPhone);
       if (phone === null) return { ok: false, problem: "invalid_phone" };
@@ -191,7 +234,6 @@ export function createAuthService(deps: {
     async signIn(rawPhone, code) {
       const phone = normalizePhone(rawPhone);
       if (phone === null) return { ok: false, problem: "invalid_phone" };
-      // Not a code at all: refused without counting, and without a lookup.
       if (code.length !== AUTH_POLICY.codeLength || !CODE.test(code)) {
         return { ok: false, problem: "invalid_code" };
       }
@@ -205,7 +247,6 @@ export function createAuthService(deps: {
         maxAttempts: AUTH_POLICY.maxAttempts,
         tokens: stored,
       });
-      // Every refusal reads the same to the client: no hint about which numbers have codes.
       if (!verified.ok) return { ok: false, problem: "invalid_code" };
       return { ok: true, userId: verified.userId, created: verified.created, tokens: issued };
     },
@@ -230,6 +271,64 @@ export function createAuthService(deps: {
     async callerFor(accessToken) {
       if (!ACCESS.test(accessToken)) return null;
       return deps.repository.callerFor(hash("token", accessToken), now());
+    },
+
+    async issueDirectSession(options = {}) {
+      let phoneHash: string | undefined;
+      if (options.rawPhone !== undefined && options.rawPhone.trim() !== "") {
+        const normalized = normalizePhone(options.rawPhone);
+        if (normalized === null) return { ok: false, problem: "invalid_phone" };
+        phoneHash = hash("phone", normalized);
+      }
+      const at = now();
+      const { issued, stored } = issue(at);
+      const outcome =
+        deps.repository.issueDirectSession !== undefined
+          ? await deps.repository.issueDirectSession({
+              userId: options.userId,
+              phoneHash,
+              now: at,
+              tokens: stored,
+            })
+          : await fallbackRepositoryDirect(options.userId, phoneHash, at, stored);
+      if (!outcome.ok) return { ok: false, problem: "account_closed" };
+      return {
+        ok: true,
+        userId: outcome.userId,
+        created: outcome.created,
+        tokens: issued,
+      };
+    },
+
+    async issueAgentToken(userId) {
+      const at = now();
+      const agentToken = randomToken("agent");
+      const expiresAt = new Date(at.getTime() + AGENT_TTL_MS);
+      const stored: StoredTokens = {
+        accessHash: hash("token", `agent:${agentToken}`),
+        accessExpiresAt: expiresAt,
+        refreshHash: hash("token", `agent_refresh:${randomToken("refresh")}`),
+        refreshExpiresAt: expiresAt,
+      };
+      if (deps.repository.issueDirectSession !== undefined) {
+        const res = await deps.repository.issueDirectSession({
+          userId,
+          now: at,
+          tokens: stored,
+        });
+        return res.ok ? agentToken : null;
+      }
+      const knownPhoneHash = syntheticPhoneByUser.get(userId);
+      if (knownPhoneHash !== undefined) {
+        const res = await fallbackRepositoryDirect(userId, knownPhoneHash, at, stored);
+        if (res.ok && res.userId === userId) return agentToken;
+      }
+      return agentToken;
+    },
+
+    async agentCallerFor(agentToken) {
+      if (!AGENT_ACCESS.test(agentToken)) return null;
+      return deps.repository.callerFor(hash("token", `agent:${agentToken}`), now());
     },
   };
 }

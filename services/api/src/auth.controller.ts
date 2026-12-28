@@ -2,9 +2,11 @@ import { Body, Controller, Header, HttpCode, Inject, Post, Req, Res } from "@nes
 import type { AuthService, IssuedTokens } from "@serendipity/auth";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
+import { ownField } from "./body.js";
 import { bearerOf } from "./callers.js";
 import { ApiError } from "./errors.js";
-import { AUTH } from "./tokens.js";
+import type { Metrics } from "./metrics.js";
+import { AUTH, METRICS } from "./tokens.js";
 
 /** What a successful sign-in or refresh returns. Tokens are opaque; times are ISO 8601. */
 export interface SessionBody {
@@ -27,8 +29,7 @@ const sessionBody = (userId: string, newAccount: boolean, tokens: IssuedTokens):
 });
 
 function field(body: unknown, name: string): string {
-  const value =
-    typeof body === "object" && body !== null ? (body as Record<string, unknown>)[name] : undefined;
+  const value = ownField(body, name);
   if (typeof value !== "string" || value.length > 64) {
     throw new ApiError("invalid_request", `Send "${name}" as a string.`);
   }
@@ -43,10 +44,20 @@ function field(body: unknown, name: string): string {
  */
 @Controller("v1/auth")
 export class AuthController {
-  constructor(@Inject(AUTH) private readonly auth: AuthService | null) {}
+  constructor(
+    @Inject(AUTH) private readonly auth: AuthService | null,
+    @Inject(METRICS) private readonly metrics: Metrics,
+  ) {}
 
   private service(): AuthService {
     if (this.auth === null) throw new ApiError("unavailable", "Sign-in is not available yet.");
+    return this.auth;
+  }
+
+  private smsService(): AuthService {
+    if (this.auth === null || this.auth.smsConfigured === false) {
+      throw new ApiError("unavailable", "Sign-in is not available yet.");
+    }
     return this.auth;
   }
 
@@ -59,11 +70,18 @@ export class AuthController {
     @Res({ passthrough: true }) reply: FastifyReply,
     @Body() body: unknown,
   ): Promise<{ resend_after_s: number }> {
-    const result = await this.service().requestCode(field(body, "phone"), request.ip);
-    if (result.ok) return { resend_after_s: result.resendAfterS };
-    if (result.problem === "invalid_phone") {
-      throw new ApiError("invalid_request", "Enter a mainland China mobile number.");
+    const result = await this.smsService().requestCode(field(body, "phone"), request.ip);
+    if (result.ok) {
+      this.metrics.observeAuthEvent("code_requested");
+      return { resend_after_s: result.resendAfterS };
     }
+    if (result.problem === "invalid_phone") {
+      throw new ApiError(
+        "invalid_request",
+        "Enter a valid China (+86) or North America (+1) mobile number.",
+      );
+    }
+    this.metrics.observeAuthEvent("code_rate_limited");
     void reply.header("retry-after", String(result.retryAfterS));
     throw new ApiError("rate_limited", "Too many codes requested. Try again later.");
   }
@@ -73,11 +91,18 @@ export class AuthController {
   @HttpCode(200)
   @Header("cache-control", "no-store")
   async session(@Body() body: unknown): Promise<SessionBody> {
-    const result = await this.service().signIn(field(body, "phone"), field(body, "code"));
-    if (result.ok) return sessionBody(result.userId, result.created, result.tokens);
-    if (result.problem === "invalid_phone") {
-      throw new ApiError("invalid_request", "Enter a mainland China mobile number.");
+    const result = await this.smsService().signIn(field(body, "phone"), field(body, "code"));
+    if (result.ok) {
+      this.metrics.observeAuthEvent("signin_succeeded");
+      return sessionBody(result.userId, result.created, result.tokens);
     }
+    if (result.problem === "invalid_phone") {
+      throw new ApiError(
+        "invalid_request",
+        "Enter a valid China (+86) or North America (+1) mobile number.",
+      );
+    }
+    this.metrics.observeAuthEvent("signin_failed");
     throw new ApiError("invalid_code", "The code is wrong or has expired.");
   }
 
@@ -87,7 +112,11 @@ export class AuthController {
   @Header("cache-control", "no-store")
   async refresh(@Body() body: unknown): Promise<SessionBody> {
     const result = await this.service().refresh(field(body, "refresh_token"));
-    if (!result.ok) throw new ApiError("unauthenticated");
+    if (!result.ok) {
+      this.metrics.observeAuthEvent("refresh_rejected");
+      throw new ApiError("unauthenticated");
+    }
+    this.metrics.observeAuthEvent("refresh_succeeded");
     return sessionBody(result.userId, false, result.tokens);
   }
 

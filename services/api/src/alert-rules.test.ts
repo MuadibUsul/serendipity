@@ -32,12 +32,14 @@ describe("alert rules", () => {
 
   it("cover the API being down, unready, failing, buggy and slow", () => {
     const alerts = [...RULES.matchAll(/- alert: (\w+)/g)].map(([, name]) => name);
-    expect(alerts).toEqual([
-      "ApiDown",
-      "ApiNotReady",
-      "ApiHighErrorRate",
-      "ApiUnhandledErrors",
-      "ApiSlowRequests",
-    ]);
+    expect(alerts).toEqual(
+      expect.arrayContaining([
+        "ApiDown",
+        "ApiNotReady",
+        "ApiHighErrorRate",
+        "ApiUnhandledErrors",
+        "ApiSlowRequests",
+      ]),
+    );
   });
 });

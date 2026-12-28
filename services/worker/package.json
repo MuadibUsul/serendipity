@@ -1,0 +1,32 @@
+{
+  "name": "@serendipity/worker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Background matching, A2A negotiation, venue selection and lifecycle expiry worker (ARCH-001 §0).",
+  "type": "module",
+  "scripts": {
+    "build": "node build.js",
+    "dev": "tsx watch src/main.ts",
+    "start": "node --enable-source-maps dist/main.js",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@serendipity/a2a-protocol": "0.0.0",
+    "@serendipity/config": "0.0.0",
+    "@serendipity/consent": "0.0.0",
+    "@serendipity/db": "0.0.0",
+    "@serendipity/domain": "0.0.0",
+    "@serendipity/identity": "0.0.0",
+    "@serendipity/invitations": "0.0.0",
+    "@serendipity/matching": "0.0.0",
+    "@serendipity/payments": "0.0.0",
+    "@serendipity/profile": "0.0.0",
+    "@serendipity/redact": "0.0.0",
+    "@serendipity/venues": "0.0.0",
+    "pg": "8.23.1",
+    "pino": "10.4.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

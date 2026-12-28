@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 
+import { createApi } from "./app.js";
 import type { Api } from "./app.js";
 import { ApiError } from "./errors.js";
 import type { Readiness, ReadinessResult } from "./readiness.js";
-import { READY, fixedReadiness, testApi } from "./test-support.js";
+import { READY, captureLogs, fixedReadiness, testApi } from "./test-support.js";
 import type { LogLine } from "./test-support.js";
 
 let running: (Api & { lines: LogLine[]; text: () => string }) | undefined;
@@ -336,5 +337,260 @@ describe("tracing", () => {
     expect(a.headers["x-trace-id"]).toMatch(/^[0-9a-f]{32}$/);
     expect(b.headers["x-trace-id"]).toMatch(/^[0-9a-f]{32}$/);
     expect(a.headers["x-trace-id"]).not.toBe(b.headers["x-trace-id"]);
+  });
+});
+
+describe("commercial hardening", () => {
+  it("sets security headers, handles CORS preflight, and enforces rate limit with probes exempt", async () => {
+    const logs = captureLogs();
+    running = {
+      ...(await createApi({
+        env: "prod",
+        logger: logs.logger,
+        readiness: fixedReadiness(READY),
+        corsOrigins: ["https://app.serendipity.example"],
+        rateLimit: { max: 2, windowMs: 60_000 },
+      })),
+      ...logs,
+    };
+
+    const preflight = await running.app.inject({
+      method: "OPTIONS",
+      url: "/v1/home",
+      headers: { origin: "https://app.serendipity.example" },
+    });
+    expect(preflight.statusCode).toBe(204);
+    expect(preflight.headers["access-control-allow-origin"]).toBe(
+      "https://app.serendipity.example",
+    );
+
+    for (let i = 0; i < 4; i += 1) {
+      const probe = await running.app.inject({ method: "GET", url: "/healthz" });
+      expect(probe.statusCode).toBe(200);
+      expect(probe.headers["x-content-type-options"]).toBe("nosniff");
+      expect(probe.headers["x-frame-options"]).toBe("DENY");
+      expect(probe.headers["strict-transport-security"]).toContain("max-age=");
+    }
+
+    expect((await running.app.inject({ method: "GET", url: "/unknown" })).statusCode).toBe(404);
+    expect((await running.app.inject({ method: "GET", url: "/unknown" })).statusCode).toBe(404);
+    const limited = await running.app.inject({ method: "GET", url: "/unknown" });
+    expect(limited.statusCode).toBe(429);
+    expect(limited.headers["retry-after"]).toBeDefined();
+    expect(limited.json()).toMatchObject({ code: "rate_limited" });
+    expect(preflight.headers["access-control-allow-headers"]).not.toContain("X-Dev-User-Id");
+  });
+
+  it("rate-limits per IP across varied random 404 paths and enforces body size & malformed JSON as 4xx", async () => {
+    const logs = captureLogs();
+    running = {
+      ...(await createApi({
+        env: "prod",
+        logger: logs.logger,
+        readiness: fixedReadiness(READY),
+        rateLimit: { max: 3, windowMs: 60_000 },
+        bodyLimit: 4_096,
+      })),
+      ...logs,
+    };
+
+    const badJson = await running.app.inject({
+      method: "POST",
+      url: "/unknown-json",
+      headers: { "content-type": "application/json" },
+      payload: '{"unterminated": ',
+    });
+    expect(badJson.statusCode).toBe(400);
+    expect(badJson.json()).toMatchObject({ code: "invalid_request", status: 400 });
+
+    const tooLarge = await running.app.inject({
+      method: "POST",
+      url: "/unknown-large",
+      headers: { "content-type": "application/json" },
+      payload: JSON.stringify({ padding: "x".repeat(6_000) }),
+    });
+    expect(tooLarge.statusCode).toBe(413);
+    expect(tooLarge.json()).toMatchObject({ code: "payload_too_large", status: 413 });
+
+    // 3rd request on a completely different URL still consumes the IP's 3-request budget.
+    expect((await running.app.inject({ method: "GET", url: "/spray-3" })).statusCode).toBe(404);
+    // 4th request on yet another random URL is throttled (429).
+    expect((await running.app.inject({ method: "GET", url: "/spray-4" })).statusCode).toBe(429);
+
+    const metrics = (await running.app.inject({ method: "GET", url: "/metrics" })).body;
+    expect(metrics).toContain("serendipity_unhandled_errors_total 0");
+    expect(metrics).toContain("serendipity_auth_events_total");
+    expect(metrics).toContain("serendipity_payment_webhook_events_total");
+    expect(metrics).toContain("serendipity_safety_events_total");
+    expect(metrics).toContain("serendipity_admin_actions_total");
+    expect(metrics).toContain("serendipity_push_notifications_total");
+  });
+
+  it("allows Idempotency-Key in CORS, replays identical POSTs, rejects mismatched payloads with 409, and blocks __proto__ keys", async () => {
+    const logs = captureLogs();
+    let pushRegistrations = 0;
+    running = {
+      ...(await createApi({
+        env: "test",
+        logger: logs.logger,
+        readiness: fixedReadiness(READY),
+        corsOrigins: ["http://localhost:3000"],
+        commercial: {
+          env: "test",
+          callers: {
+            callerOf: (headers) => {
+              const id = headers["x-dev-user-id"];
+              return Promise.resolve(typeof id === "string" ? id : null);
+            },
+          },
+          home: {
+            forUser: () => Promise.resolve(null),
+            registerPushToken: () => {
+              pushRegistrations += 1;
+              return Promise.resolve();
+            },
+          },
+        },
+      })),
+      ...logs,
+    };
+
+    const preflight = await running.app.inject({
+      method: "OPTIONS",
+      url: "/v1/me/push-token",
+      headers: { origin: "http://localhost:3000" },
+    });
+    expect(preflight.statusCode).toBe(204);
+    expect(preflight.headers["access-control-allow-headers"]).toContain("Idempotency-Key");
+
+    // Prototype-pollution payload rejected at the gateway with 400.
+    const polluted = await running.app.inject({
+      method: "POST",
+      url: "/v1/me/push-token",
+      headers: {
+        "content-type": "application/json",
+        "x-dev-user-id": "11111111-1111-4111-8111-111111111111",
+      },
+      payload:
+        '{"platform":"android","token":"abc","__proto":{"ok":true},"__proto__":{"polluted":1}}',
+    });
+    expect(polluted.statusCode).toBe(400);
+    expect(polluted.json()).toMatchObject({ code: "invalid_request", status: 400 });
+    expect(pushRegistrations).toBe(0);
+
+    // Malformed Idempotency-Key -> 400.
+    const badKey = await running.app.inject({
+      method: "POST",
+      url: "/v1/me/push-token",
+      headers: {
+        "x-dev-user-id": "11111111-1111-4111-8111-111111111111",
+        "idempotency-key": "short",
+      },
+      payload: { platform: "android", token: "tok-1" },
+    });
+    expect(badKey.statusCode).toBe(400);
+
+    // First valid POST with Idempotency-Key executes once.
+    const first = await running.app.inject({
+      method: "POST",
+      url: "/v1/me/push-token",
+      headers: {
+        "x-dev-user-id": "11111111-1111-4111-8111-111111111111",
+        "idempotency-key": "idem-push-token-0001",
+      },
+      payload: { platform: "android", token: "tok-1" },
+    });
+    expect(first.statusCode).toBe(204);
+    expect(first.headers["cache-control"]).toBe("no-store");
+    expect(pushRegistrations).toBe(1);
+
+    // Replay with identical payload returns cached 204 without re-running handler.
+    const replay = await running.app.inject({
+      method: "POST",
+      url: "/v1/me/push-token",
+      headers: {
+        "x-dev-user-id": "11111111-1111-4111-8111-111111111111",
+        "idempotency-key": "idem-push-token-0001",
+      },
+      payload: { platform: "android", token: "tok-1" },
+    });
+    expect(replay.statusCode).toBe(204);
+    expect(replay.headers["x-idempotent-replay"]).toBe("true");
+    expect(pushRegistrations).toBe(1);
+
+    // Reuse of same Idempotency-Key by same caller with different payload -> 409 conflict.
+    const mismatch = await running.app.inject({
+      method: "POST",
+      url: "/v1/me/push-token",
+      headers: {
+        "x-dev-user-id": "11111111-1111-4111-8111-111111111111",
+        "idempotency-key": "idem-push-token-0001",
+      },
+      payload: { platform: "ios", token: "tok-different" },
+    });
+    expect(mismatch.statusCode).toBe(409);
+    expect(mismatch.json()).toMatchObject({ code: "conflict", status: 409 });
+
+    // Different caller using the same Idempotency-Key string has an isolated namespace.
+    const otherCaller = await running.app.inject({
+      method: "POST",
+      url: "/v1/me/push-token",
+      headers: {
+        "x-dev-user-id": "22222222-2222-4222-8222-222222222222",
+        "idempotency-key": "idem-push-token-0001",
+      },
+      payload: { platform: "ios", token: "tok-user-2" },
+    });
+    expect(otherCaller.statusCode).toBe(204);
+    expect(pushRegistrations).toBe(2);
+  });
+
+  it("isolates Bearer-authenticated users on shared NAT Wi-Fi while still 429-throttling an abusive single token or unauthenticated flood", async () => {
+    const logs = captureLogs();
+    running = {
+      ...(await createApi({
+        env: "prod",
+        logger: logs.logger,
+        readiness: fixedReadiness(READY),
+        rateLimit: { max: 5, windowMs: 60_000 },
+      })),
+      ...logs,
+    };
+
+    // 40 distinct authenticated users sharing 1 NAT IP (max: 5 per token, outer IP cap: 50) all succeed without 429ing each other
+    for (let i = 0; i < 40; i += 1) {
+      const token = `sa_${String(i).padStart(43, "a")}`;
+      const res = await running.app.inject({
+        method: "GET",
+        url: "/v1/home",
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(res.statusCode).not.toBe(429);
+    }
+
+    // One single abusive token exceeding its own max: 5 budget hits 429 on the 6th request
+    const abusiveToken = `sa_${"z".repeat(43)}`;
+    for (let k = 0; k < 5; k += 1) {
+      const ok = await running.app.inject({
+        method: "GET",
+        url: "/v1/home",
+        headers: { authorization: `Bearer ${abusiveToken}` },
+      });
+      expect(ok.statusCode).not.toBe(429);
+    }
+    const throttledToken = await running.app.inject({
+      method: "GET",
+      url: "/v1/home",
+      headers: { authorization: `Bearer ${abusiveToken}` },
+    });
+    expect(throttledToken.statusCode).toBe(429);
+
+    // Unauthenticated IP flood still hits 429 after max: 5 requests
+    for (let u = 0; u < 5; u += 1) {
+      const ok = await running.app.inject({ method: "GET", url: "/unauth-check" });
+      expect(ok.statusCode).toBe(404);
+    }
+    const throttledIp = await running.app.inject({ method: "GET", url: "/unauth-check" });
+    expect(throttledIp.statusCode).toBe(429);
   });
 });

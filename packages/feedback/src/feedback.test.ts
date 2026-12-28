@@ -32,11 +32,43 @@ describe("parseFeedback", () => {
       { felt_safe: true, comfort: 6, wants_to_continue: true },
       { felt_safe: true, comfort: 3.5, wants_to_continue: true },
       { felt_safe: true, comfort: 4 },
+      { decision: "yes", energy_after: "hyper" },
       null,
       [],
     ]) {
       expect(parseFeedback(raw)).toMatchObject({ ok: false });
     }
+  });
+
+  it("accepts Round 4 somatic energy_after, felt_unexpected_spark, and decision shorthand", () => {
+    expect(
+      parseFeedback({
+        felt_safe: true,
+        comfort: 5,
+        wants_to_continue: true,
+        decision: "yes",
+        energy_after: "energized",
+        felt_unexpected_spark: true,
+      }),
+    ).toEqual({
+      ok: true,
+      answer: {
+        feltSafe: true,
+        comfort: 5,
+        wantsToContinue: true,
+        energyAfter: "energized",
+        feltUnexpectedSpark: true,
+      },
+    });
+    expect(parseFeedback({ decision: "no", energy_after: "drained" })).toEqual({
+      ok: true,
+      answer: {
+        feltSafe: true,
+        comfort: 2,
+        wantsToContinue: false,
+        energyAfter: "drained",
+      },
+    });
   });
 });
 

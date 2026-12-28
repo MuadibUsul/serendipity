@@ -9,9 +9,21 @@
       "types": "./src/account.ts",
       "default": "./src/account.ts"
     },
+    "./admin": {
+      "types": "./src/admin.ts",
+      "default": "./src/admin.ts"
+    },
+    "./agent-codes": {
+      "types": "./src/agent-codes.ts",
+      "default": "./src/agent-codes.ts"
+    },
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"
+    },
+    "./push": {
+      "types": "./src/push.ts",
+      "default": "./src/push.ts"
     },
     "./audit": {
       "types": "./src/audit.ts",
@@ -21,13 +33,37 @@
       "types": "./src/auth.ts",
       "default": "./src/auth.ts"
     },
+    "./checkins": {
+      "types": "./src/checkins.ts",
+      "default": "./src/checkins.ts"
+    },
     "./consent": {
       "types": "./src/consent.ts",
       "default": "./src/consent.ts"
     },
+    "./consent-admin": {
+      "types": "./src/consent-admin.ts",
+      "default": "./src/consent-admin.ts"
+    },
     "./feedback": {
       "types": "./src/feedback.ts",
       "default": "./src/feedback.ts"
+    },
+    "./home": {
+      "types": "./src/home.ts",
+      "default": "./src/home.ts"
+    },
+    "./interview": {
+      "types": "./src/interview.ts",
+      "default": "./src/interview.ts"
+    },
+    "./payments": {
+      "types": "./src/payments.ts",
+      "default": "./src/payments.ts"
+    },
+    "./privacy": {
+      "types": "./src/privacy.ts",
+      "default": "./src/privacy.ts"
     },
     "./reveal": {
       "types": "./src/reveal.ts",
@@ -48,6 +84,14 @@
     "./invitations": {
       "types": "./src/invitations.ts",
       "default": "./src/invitations.ts"
+    },
+    "./media": {
+      "types": "./src/media.ts",
+      "default": "./src/media.ts"
+    },
+    "./memory": {
+      "types": "./src/memory.ts",
+      "default": "./src/memory.ts"
     },
     "./profile": {
       "types": "./src/profile.ts",
@@ -74,6 +118,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@serendipity/ai-adapters": "0.0.0",
     "@serendipity/auth": "0.0.0",
     "@serendipity/consent": "0.0.0",
     "@serendipity/domain": "0.0.0",
@@ -85,6 +130,7 @@
     "@serendipity/invitations": "0.0.0",
     "@serendipity/matching": "0.0.0",
     "@serendipity/media": "0.0.0",
+    "@serendipity/payments": "0.0.0",
     "@serendipity/privacy": "0.0.0",
     "@serendipity/profile": "0.0.0",
     "@serendipity/redact": "0.0.0",

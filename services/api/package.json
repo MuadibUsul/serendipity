@@ -15,15 +15,19 @@
     "@nestjs/common": "12.2.0",
     "@nestjs/core": "12.2.0",
     "@nestjs/platform-fastify": "12.2.0",
+    "@serendipity/ai-adapters": "0.0.0",
     "@serendipity/auth": "0.0.0",
     "@serendipity/config": "0.0.0",
     "@serendipity/consent": "0.0.0",
     "@serendipity/db": "0.0.0",
+    "@serendipity/domain": "0.0.0",
     "@serendipity/feedback": "0.0.0",
     "@serendipity/identity": "0.0.0",
     "@serendipity/invitations": "0.0.0",
     "@serendipity/media": "0.0.0",
+    "@serendipity/payments": "0.0.0",
     "@serendipity/privacy": "0.0.0",
+    "@serendipity/profile": "0.0.0",
     "@serendipity/redact": "0.0.0",
     "@serendipity/relationships": "0.0.0",
     "@serendipity/safety": "0.0.0",
@@ -35,7 +39,6 @@
     "rxjs": "7.8.2"
   },
   "devDependencies": {
-    "@serendipity/domain": "0.0.0",
     "esbuild": "0.28.2"
   }
 }

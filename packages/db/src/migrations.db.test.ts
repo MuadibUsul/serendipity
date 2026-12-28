@@ -90,6 +90,8 @@ describe("schema contents", () => {
     expect(rows.map((row) => row.table_name)).toEqual(
       [
         "account_deletion_requests",
+        "agent_memories",
+        "agent_onboarding_codes",
         "audit_events",
         "auth_banned_phones",
         "auth_challenges",
@@ -104,6 +106,8 @@ describe("schema contents", () => {
         "date_participants",
         "dates",
         "identity_attestations",
+        "interview_sessions",
+        "interview_turns",
         "match_policies",
         "media_assets",
         "media_derivatives",
@@ -112,8 +116,10 @@ describe("schema contents", () => {
         "payment_orders",
         "payment_webhook_events",
         "post_date_feedback",
+        "preference_posteriors",
         "profile_facts",
         "profile_versions",
+        "push_tokens",
         "recall_entries",
         "refunds",
         "relationships",

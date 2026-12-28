@@ -24,6 +24,10 @@ export const TOPICS = {
   conversation: ["listener", "talker", "balanced"],
   /** Whether a soft preference of the asker is a deal-breaker for them after all. */
   flexibility: ["firm", "open", "unsure"],
+  /** How they repair friction and emotional misunderstandings under stress. */
+  conflict_repair: ["immediate", "reflective", "gentle"],
+  /** Conversational wavelength and resonance style across a 60-minute date. */
+  conversational_chemistry: ["deep", "playful", "story_listener"],
 } as const;
 export type Topic = keyof typeof TOPICS;
 export type AnswerLevel<T extends Topic> = (typeof TOPICS)[T][number];

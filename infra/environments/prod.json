@@ -12,9 +12,10 @@
   "secret_store": "secret-store://serendipity-prod",
   "features": {
     "visualMatching": false,
-    "a2aNegotiation": false,
+    "a2aNegotiation": true,
     "paidBooking": false,
-    "liveChat": false
+    "liveChat": true,
+    "requireKyc": false
   },
   "health_checks": ["database", "api /healthz and /readyz (ser-p01-09)"]
 }

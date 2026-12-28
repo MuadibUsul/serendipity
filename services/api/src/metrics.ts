@@ -1,4 +1,6 @@
 import type { Environment } from "@serendipity/config";
+import { PUSH_KINDS, PUSH_OUTCOMES } from "@serendipity/db/push";
+import type { PushNotificationKind, PushOutcome } from "@serendipity/db/push";
 import { Counter, Gauge, Histogram, Registry, collectDefaultMetrics } from "prom-client";
 
 /**
@@ -9,6 +11,33 @@ import { Counter, Gauge, Histogram, Registry, collectDefaultMetrics } from "prom
 export const UNMATCHED_ROUTE = "unmatched";
 
 const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
+
+export const AUTH_METRIC_EVENTS = [
+  "code_requested",
+  "code_rate_limited",
+  "signin_succeeded",
+  "signin_failed",
+  "refresh_succeeded",
+  "refresh_rejected",
+] as const;
+export type AuthMetricEvent = (typeof AUTH_METRIC_EVENTS)[number];
+
+export const INVITATION_METRIC_EVENTS = ["accepted", "declined"] as const;
+export type InvitationMetricEvent = (typeof INVITATION_METRIC_EVENTS)[number];
+
+export const PAYMENT_WEBHOOK_OUTCOMES = ["processed", "duplicate", "mismatch", "rejected"] as const;
+export type PaymentWebhookMetricOutcome = (typeof PAYMENT_WEBHOOK_OUTCOMES)[number];
+
+export const SAFETY_METRIC_EVENTS = [
+  "report_filed",
+  "high_risk_hold",
+  "admin_resolved",
+  "force_majeure",
+] as const;
+export type SafetyMetricEvent = (typeof SAFETY_METRIC_EVENTS)[number];
+
+export const ADMIN_METRIC_ACTIONS = ["report_resolve", "force_majeure", "denied"] as const;
+export type AdminMetricAction = (typeof ADMIN_METRIC_ACTIONS)[number];
 
 export interface ObservedRequest {
   readonly method: string;
@@ -25,12 +54,18 @@ export interface Metrics {
   observeRequest(request: ObservedRequest): void;
   /** An exception no handler expected: a bug. Its route is in the log line. */
   observeUnhandledError(): void;
+  observeAuthEvent(event: AuthMetricEvent): void;
+  observeInvitationEvent(event: InvitationMetricEvent): void;
+  observePaymentWebhook(outcome: PaymentWebhookMetricOutcome): void;
+  observeSafetyEvent(event: SafetyMetricEvent): void;
+  observeAdminAction(action: AdminMetricAction): void;
+  observePushNotification(kind: PushNotificationKind, outcome: PushOutcome, count?: number): void;
 }
 
 /**
  * A registry of its own per service instance: Node.js process metrics, HTTP
- * request metrics, and readiness, which `isReady` computes at every scrape so
- * the gauge never depends on someone polling /readyz.
+ * request metrics, domain business counters, and readiness, which `isReady`
+ * computes at every scrape so the gauge never depends on someone polling /readyz.
  */
 export function createMetrics(env: Environment, isReady: () => Promise<boolean>): Metrics {
   const registry = new Registry();
@@ -72,6 +107,58 @@ export function createMetrics(env: Environment, isReady: () => Promise<boolean>)
     registers: [registry],
   }).set({ env }, 1);
 
+  const authEvents = new Counter({
+    name: "serendipity_auth_events_total",
+    help: "Authentication and session lifecycle events by outcome.",
+    labelNames: ["event"] as const,
+    registers: [registry],
+  });
+  for (const event of AUTH_METRIC_EVENTS) authEvents.inc({ event }, 0);
+
+  const invitationEvents = new Counter({
+    name: "serendipity_invitation_events_total",
+    help: "Anonymous date invitation responses by answer.",
+    labelNames: ["event"] as const,
+    registers: [registry],
+  });
+  for (const event of INVITATION_METRIC_EVENTS) invitationEvents.inc({ event }, 0);
+
+  const paymentWebhooks = new Counter({
+    name: "serendipity_payment_webhook_events_total",
+    help: "Payment provider webhook outcomes.",
+    labelNames: ["outcome"] as const,
+    registers: [registry],
+  });
+  for (const outcome of PAYMENT_WEBHOOK_OUTCOMES) paymentWebhooks.inc({ outcome }, 0);
+
+  const safetyEvents = new Counter({
+    name: "serendipity_safety_events_total",
+    help: "Safety reports, automatic high-risk holds, and staff interventions.",
+    labelNames: ["event"] as const,
+    registers: [registry],
+  });
+  for (const event of SAFETY_METRIC_EVENTS) safetyEvents.inc({ event }, 0);
+
+  const adminActions = new Counter({
+    name: "serendipity_admin_actions_total",
+    help: "Staff admin mutations and RBAC denials.",
+    labelNames: ["action"] as const,
+    registers: [registry],
+  });
+  for (const action of ADMIN_METRIC_ACTIONS) adminActions.inc({ action }, 0);
+
+  const pushNotifications = new Counter({
+    name: "serendipity_push_notifications_total",
+    help: "Privacy-safe push notification dispatches by lifecycle kind and outcome.",
+    labelNames: ["kind", "outcome"] as const,
+    registers: [registry],
+  });
+  for (const kind of PUSH_KINDS) {
+    for (const outcome of PUSH_OUTCOMES) {
+      pushNotifications.inc({ kind, outcome }, 0);
+    }
+  }
+
   return {
     contentType: registry.contentType,
     render: () => registry.metrics(),
@@ -86,6 +173,24 @@ export function createMetrics(env: Environment, isReady: () => Promise<boolean>)
     },
     observeUnhandledError() {
       unhandled.inc();
+    },
+    observeAuthEvent(event) {
+      authEvents.inc({ event });
+    },
+    observeInvitationEvent(event) {
+      invitationEvents.inc({ event });
+    },
+    observePaymentWebhook(outcome) {
+      paymentWebhooks.inc({ outcome });
+    },
+    observeSafetyEvent(event) {
+      safetyEvents.inc({ event });
+    },
+    observeAdminAction(action) {
+      adminActions.inc({ action });
+    },
+    observePushNotification(kind, outcome, count = 1) {
+      if (count > 0) pushNotifications.inc({ kind, outcome }, count);
     },
   };
 }

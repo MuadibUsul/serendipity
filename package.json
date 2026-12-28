@@ -2,7 +2,7 @@
   "name": "serendipity",
   "version": "0.0.0",
   "private": true,
-  "description": "不期 Serendipity — AI-native blind-date app (monorepo).",
+  "description": "Serendip — AI-native offline dating monorepo (North America Google Play & iOS).",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/MuadibUsul/serendipity.git"
@@ -22,10 +22,10 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint --max-warnings=0 .",
-    "typecheck": "tsc -p tsconfig.json && npm run typecheck --workspaces --if-present",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tests/tsconfig.json && npm run typecheck --workspaces --if-present",
     "test": "vitest run",
     "test:db": "vitest run --config vitest.db.config.ts",
-    "test:alerts": "docker run --rm -v \"$PWD/infra/monitoring:/rules:ro\" -w /rules --entrypoint sh prom/prometheus:v3.15.1 -c \"promtool check rules alerts.yml && promtool test rules alerts.test.yml\"",
+    "test:alerts": "docker run --rm -v \"$PWD/infra/monitoring:/rules:ro\" -w /rules --entrypoint sh prom/prometheus:v3.15.1 -c \"promtool check config prometheus.yml && promtool check rules alerts.yml && promtool test rules alerts.test.yml\"",
     "build": "npm run build --workspaces --if-present",
     "db:migrate": "node-pg-migrate up -m infra/migrations --migrations-schema public --migrations-table schema_migrations",
     "db:rollback": "node-pg-migrate down -m infra/migrations --migrations-schema public --migrations-table schema_migrations",
@@ -33,11 +33,17 @@
     "dev:down": "docker compose -f infra/docker/compose.dev.yml down",
     "dev:api": "npm run dev --workspace @serendipity/api",
     "db:seed": "tsx packages/db/src/seed-cli.ts",
+    "db:seed:venues": "tsx packages/db/src/seed-venues-cli.ts",
     "bench:recall": "tsx packages/db/src/recall-bench.ts",
     "docs:state-machines": "tsx packages/db/src/state-machines-cli.ts && prettier --write docs/state-machines.md",
     "media:cleanup": "tsx services/api/src/media-cleanup.ts",
     "invites:expire": "tsx services/api/src/invite-expiry.ts",
-    "privacy:cleanup": "tsx services/api/src/privacy-cleanup.ts"
+    "privacy:cleanup": "tsx services/api/src/privacy-cleanup.ts",
+    "prod:build-images": "bash infra/scripts/build-prod-images.sh",
+    "prod:build-images:ps1": "powershell -NoProfile -ExecutionPolicy Bypass -File infra/scripts/build-prod-images.ps1",
+    "prod:rollback": "bash infra/scripts/rollback-prod.sh",
+    "prod:db:backup": "bash infra/scripts/backup-postgres-prod.sh",
+    "prod:db:restore": "bash infra/scripts/restore-postgres-prod.sh"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

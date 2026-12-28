@@ -23,7 +23,15 @@ export { pgMediaRepository } from "./media.js";
 export { pgVisionRepository } from "./vision.js";
 export { pgPrivacyRepository } from "./privacy.js";
 export type { Queryable } from "./queryable.js";
-export { insertWebhookEvent, seedDataset, webhookRow } from "./seed.js";
+export {
+  BAY_AREA_LAUNCH_VENUES,
+  NORTH_AMERICA_SEED_VENUES,
+  insertWebhookEvent,
+  seedDataset,
+  seedLaunchVenues,
+  webhookRow,
+} from "./seed.js";
+export type { LaunchVenueSeed } from "./seed.js";
 export { EMBEDDING_DIMENSIONS, EmbeddingRefused, pgRecallRepository } from "./recall.js";
 export type {
   EmbeddingOutcome,
@@ -48,3 +56,93 @@ export { pgRevealRepository } from "./reveal.js";
 export type { FlipOutcome, RevealRepository, RevealView } from "./reveal.js";
 export { fileReport, pgSafetyRepository } from "./safety.js";
 export type { OwnReport, QueuedReport, ReportOutcome, SafetyRepository } from "./safety.js";
+export { pgPaymentRepository } from "./payments.js";
+export type {
+  CancelOutcome,
+  CreatePaymentOutcome,
+  FreeBookingOutcome,
+  PaymentOrderSummary,
+  PaymentRepository,
+  PaymentStatusView,
+  RefundSummary,
+  WebhookProcessOutcome,
+} from "./payments.js";
+export { pgInterviewRepository } from "./interview.js";
+export type {
+  InterviewRepository,
+  StoredInterviewSession,
+  StoredInterviewTurn,
+} from "./interview.js";
+export { deriveCheckinCode, pgCheckinRepository } from "./checkins.js";
+export type {
+  CheckinMethod,
+  CheckinOutcome,
+  CheckinPassView,
+  CheckinRepository,
+} from "./checkins.js";
+export { pgConsentAdminRepository } from "./consent-admin.js";
+export type { ConsentAdminRepository, ConsentScopeStatus } from "./consent-admin.js";
+export { pgHomeRepository } from "./home.js";
+export type {
+  HomePendingFeedback,
+  HomeRelationship,
+  HomeRepository,
+  HomeSnapshot,
+  HomeState,
+  HomeUpcomingDate,
+} from "./home.js";
+export { ADMIN_REPORT_DECISIONS, pgAdminRepository, pseudonymOf } from "./admin.js";
+export type {
+  AdminDateView,
+  AdminDbOverview,
+  AdminReportDecision,
+  AdminReportView,
+  AdminRepository,
+  AdminVenueStatus,
+  AdminVenueView,
+  ForceMajeureOutcome,
+  ResolveReportOutcome,
+} from "./admin.js";
+export {
+  EXPO_PUSH_URL,
+  PRIVACY_SAFE_PUSH_COPY,
+  PUSH_KINDS,
+  PUSH_OUTCOMES,
+  createHttpPushNotifier,
+  createNoopPushNotifier,
+  isExpoPushEndpoint,
+  pgPushTokenLookup,
+} from "./push.js";
+export type {
+  DispatchedPushEnvelope,
+  HttpPushNotifierOptions,
+  NoopPushNotifierOptions,
+  PushNotificationKind,
+  PushNotifier,
+  PushNotifyResult,
+  PushOutcome,
+  PushTokenLookup,
+  RegisteredPushToken,
+} from "./push.js";
+export {
+  inMemoryAgentMemoryRepository,
+  isLatentVector8D,
+  pgAgentMemoryRepository,
+  resolveCounterpartLatentInDb,
+} from "./memory.js";
+export type {
+  AgentMemoryRepository,
+  AgentMemoryTier,
+  NewAgentMemory,
+  StoredAgentMemory,
+} from "./memory.js";
+export {
+  inMemoryAgentOnboardingCodeRepository,
+  pgAgentOnboardingCodeRepository,
+} from "./agent-codes.js";
+export type {
+  AgentOnboardingCodeRepository,
+  PairCodeLookupResult,
+  StoredOnboardingSessionPayload,
+  StoredPairCodeRow,
+} from "./agent-codes.js";

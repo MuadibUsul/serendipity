@@ -23,6 +23,7 @@ export const FEATURE_FLAGS = {
   a2aNegotiation: "FEATURE_A2A_NEGOTIATION",
   paidBooking: "FEATURE_PAID_BOOKING",
   liveChat: "FEATURE_LIVE_CHAT",
+  requireKyc: "FEATURE_REQUIRE_KYC",
 } as const;
 export type FeatureFlag = keyof typeof FEATURE_FLAGS;
 
@@ -226,6 +227,7 @@ export function loadConfig(source: Source): ConfigResult {
     ),
     paidBooking: parseFlag(FEATURE_FLAGS.paidBooking, source[FEATURE_FLAGS.paidBooking], problems),
     liveChat: parseFlag(FEATURE_FLAGS.liveChat, source[FEATURE_FLAGS.liveChat], problems),
+    requireKyc: parseFlag(FEATURE_FLAGS.requireKyc, source[FEATURE_FLAGS.requireKyc], problems),
   };
 
   const rawLevel = source["LOG_LEVEL"] ?? "info";

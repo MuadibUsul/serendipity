@@ -19,6 +19,12 @@ export interface PersonalExport {
   readonly reportsFiled: readonly unknown[];
   /** Messages the person sent; never the other person's. */
   readonly sentMessages: readonly unknown[];
+  readonly interviews?: readonly unknown[];
+  readonly pushTokens?: readonly unknown[];
+  /** Sovereign long-term AI agent memory entries (zero counterpart PII). */
+  readonly agentMemories?: readonly unknown[];
+  /** Learned 8D Bayesian partner preference posterior for this user. */
+  readonly preferencePosterior?: unknown;
   readonly auditHistory: readonly unknown[];
   readonly transactionRecords: {
     readonly dates: readonly unknown[];

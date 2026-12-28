@@ -36,6 +36,7 @@ export function randomCode(length: number): string {
 }
 
 /** An unguessable bearer token: 256 random bits, with a prefix that says what it is. */
-export function randomToken(kind: "access" | "refresh"): string {
-  return `${kind === "access" ? "sa" : "sr"}_${randomBytes(32).toString("base64url")}`;
+export function randomToken(kind: "access" | "refresh" | "agent"): string {
+  const prefix = kind === "access" ? "sa" : kind === "refresh" ? "sr" : "sa_agent";
+  return `${prefix}_${randomBytes(32).toString("base64url")}`;
 }

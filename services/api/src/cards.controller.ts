@@ -15,6 +15,7 @@ import { isCategory } from "@serendipity/relationships";
 import type { Card, Category, FlipRefusal } from "@serendipity/relationships";
 import type { FastifyRequest } from "fastify";
 
+import { ownField } from "./body.js";
 import type { Callers } from "./callers.js";
 import { isUuid } from "./callers.js";
 import { ApiError } from "./errors.js";
@@ -37,8 +38,7 @@ const viewBody = (view: RevealView) => ({
 });
 
 function categoryList(body: unknown, name: string): Category[] {
-  const raw =
-    typeof body === "object" && body !== null ? (body as Record<string, unknown>)[name] : undefined;
+  const raw = ownField(body, name);
   if (raw === undefined) return [];
   if (
     !Array.isArray(raw) ||
@@ -88,10 +88,7 @@ export class CardsController {
   ): Promise<Card> {
     const caller = await this.caller(request);
     if (!isUuid(id)) throw new ApiError("not_found");
-    const category =
-      typeof body === "object" && body !== null
-        ? (body as Record<string, unknown>)["category"]
-        : undefined;
+    const category = ownField(body, "category");
     if (typeof category !== "string" || !isCategory(category)) {
       throw new ApiError("invalid_request", "Choose a card category to turn over.");
     }

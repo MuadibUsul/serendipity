@@ -1,5 +1,5 @@
 // The app's entry point. Everything below App is testable without a device;
-// this file only picks the real platform pieces.
+// this file only picks the real platform pieces and enforces production env safety.
 import {
   Outfit_200ExtraLight,
   Outfit_300Light,
@@ -9,25 +9,42 @@ import {
 import { registerRootComponent } from "expo";
 import { createElement } from "react";
 
-import { createHttpAuth } from "./src/api/http";
+import { createHttpApi, resolveApiRuntimeConfig } from "./src/api/http";
 import { createMockApi } from "./src/api/mock";
-import { HOME_STATES } from "./src/api/types";
 import { App } from "./src/App";
 import { expoNotificationPermissions } from "./src/platform/expo-notifications";
+import { createBrowserSessionStorage } from "./src/platform/session-storage";
 
-// The mock backend plays the app (ser-p01-06). Which of the four account
-// states it plays can be set at build time, e.g.
-// EXPO_PUBLIC_MOCK_STATE=booked npx expo start
-const requested = process.env.EXPO_PUBLIC_MOCK_STATE;
-const state = HOME_STATES.find((name) => name === requested) ?? "new";
-// EXPO_PUBLIC_MOCK_LATENCY_MS=1500 slows every answer, to see loading states.
-const latencyMs = Number(process.env.EXPO_PUBLIC_MOCK_LATENCY_MS ?? "0") || 0;
+const sessionStorage = createBrowserSessionStorage();
 
-const mock = createMockApi({ state, verification: "verified", latencyMs });
-// EXPO_PUBLIC_API_URL=http://127.0.0.1:4000 signs in against the dev API
-// (its code is always 000000); everything after sign-in is still the mock.
-const apiUrl = process.env.EXPO_PUBLIC_API_URL;
-const api = apiUrl === undefined || apiUrl === "" ? mock : { ...mock, ...createHttpAuth(apiUrl) };
+// Note: Expo inlines dot-accessed `process.env.EXPO_PUBLIC_*` literals at build time.
+const runtimeConfig = resolveApiRuntimeConfig(
+  {
+    EXPO_PUBLIC_APP_ENV: process.env.EXPO_PUBLIC_APP_ENV,
+    EXPO_PUBLIC_API_URL: process.env.EXPO_PUBLIC_API_URL,
+    EXPO_PUBLIC_MOCK_STATE: process.env.EXPO_PUBLIC_MOCK_STATE,
+    EXPO_PUBLIC_MOCK_LATENCY_MS: process.env.EXPO_PUBLIC_MOCK_LATENCY_MS,
+    EXPO_PUBLIC_ALLOW_SANDBOX: process.env.EXPO_PUBLIC_ALLOW_SANDBOX,
+    EXPO_PUBLIC_TESTFLIGHT_DEMO: process.env.EXPO_PUBLIC_TESTFLIGHT_DEMO,
+    NODE_ENV: process.env.NODE_ENV,
+  },
+  typeof __DEV__ === "boolean" ? __DEV__ : undefined,
+);
+
+const api =
+  runtimeConfig.kind === "http"
+    ? createHttpApi(runtimeConfig.apiUrl, {
+        production: runtimeConfig.appEnv === "production",
+        allowSandbox: runtimeConfig.allowSandbox,
+        onSessionUpdated: (next) => {
+          sessionStorage.save(next);
+        },
+      })
+    : createMockApi({
+        state: runtimeConfig.mockState,
+        verification: "verified",
+        latencyMs: runtimeConfig.mockLatencyMs,
+      });
 
 /**
  * Loads the Outfit faces the type scale names (packages/ui LOADED_FONTS).
@@ -35,7 +52,12 @@ const api = apiUrl === undefined || apiUrl === "" ? mock : { ...mock, ...createH
  */
 function Root() {
   useFonts({ Outfit_200ExtraLight, Outfit_300Light, Outfit_500Medium });
-  return createElement(App, { api, notifications: expoNotificationPermissions });
+  return createElement(App, {
+    api,
+    notifications: expoNotificationPermissions,
+    demoMode: runtimeConfig.kind === "mock",
+    sessionStorage,
+  });
 }
 
 registerRootComponent(Root);

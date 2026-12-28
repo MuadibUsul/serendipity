@@ -26,3 +26,44 @@ export function createFakeSms(): FakeSms {
     lastCodeFor: (phone) => sent.filter((message) => message.phone === phone).at(-1)?.code,
   };
 }
+
+export interface HttpSmsOptions {
+  readonly endpoint: string;
+  readonly apiKey: string;
+  readonly providerName?: string;
+  readonly timeoutMs?: number;
+  readonly fetchImpl?: typeof fetch;
+}
+
+/**
+ * Pluggable HTTP SMS gateway adapter (Alibaba Cloud, Tencent Cloud, Twilio
+ * proxy, etc.). Never logs or includes phone numbers or OTP codes in errors.
+ */
+export function createHttpSmsProvider(options: HttpSmsOptions): SmsProvider {
+  const endpoint = options.endpoint.trim();
+  if (endpoint === "") throw new Error("sms endpoint is required");
+  if (options.apiKey.trim() === "") throw new Error("sms apiKey is required");
+  const timeoutMs = options.timeoutMs ?? 5_000;
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const name = options.providerName ?? "http-sms";
+  if (name === FAKE_SMS) throw new Error(`providerName must not be "${FAKE_SMS}"`);
+
+  return {
+    name,
+    async sendCode(phoneE164, code) {
+      const response = await fetchImpl(endpoint, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json",
+          authorization: `Bearer ${options.apiKey}`,
+        },
+        body: JSON.stringify({ to: phoneE164, code, template: "sign_in" }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!response.ok) {
+        throw new Error(`sms gateway refused delivery (status ${String(response.status)})`);
+      }
+    },
+  };
+}

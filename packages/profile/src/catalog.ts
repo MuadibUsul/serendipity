@@ -51,6 +51,68 @@ export const RELATIONSHIP_GOALS = [
   "unsure",
 ] as const;
 
+export const GENDERS = ["woman", "man", "non_binary"] as const;
+export type Gender = (typeof GENDERS)[number];
+
+export const SOCIAL_ENERGIES = ["calm_intimate", "balanced", "high_energy"] as const;
+export type SocialEnergy = (typeof SOCIAL_ENERGIES)[number];
+
+export const DRINKING_HABITS = ["never", "social", "regular"] as const;
+export type DrinkingHabit = (typeof DRINKING_HABITS)[number];
+
+export const SMOKING_HABITS = ["never", "occasionally", "regular"] as const;
+export type SmokingHabit = (typeof SMOKING_HABITS)[number];
+
+export const FAMILY_PLANS = ["wants_kids", "open", "no_kids", "has_kids"] as const;
+export type FamilyPlan = (typeof FAMILY_PLANS)[number];
+
+export const ATTACHMENT_STYLES = [
+  "secure_anchor",
+  "warm_pursuer",
+  "calm_independent",
+  "slow_burn_guarded",
+] as const;
+export type AttachmentStyle = (typeof ATTACHMENT_STYLES)[number];
+
+export const CONFLICT_REPAIR_STYLES = [
+  "talk_now",
+  "pause_then_repair",
+  "humor_bridge",
+  "gentle_reassurance",
+] as const;
+export type ConflictRepairStyle = (typeof CONFLICT_REPAIR_STYLES)[number];
+
+export const CONVERSATION_DEPTHS = [
+  "deep_philosophical",
+  "witty_playful",
+  "warm_storyteller",
+  "attentive_listener",
+] as const;
+export type ConversationDepth = (typeof CONVERSATION_DEPTHS)[number];
+
+export const NOVELTY_DRIVES = ["explorer", "balanced_rhythm", "cozy_sanctuary"] as const;
+export type NoveltyDrive = (typeof NOVELTY_DRIVES)[number];
+
+export const CURRENCIES = ["CNY", "USD", "CAD"] as const;
+export type SupportedCurrency = (typeof CURRENCIES)[number];
+
+export const SUPPORTED_REGIONS = [
+  "GZ_CORE",
+  "SH_CORE",
+  "BJ_CORE",
+  "SZ_CORE",
+  "HZ_CORE",
+  "CD_CORE",
+  "US_SV",
+  "US_SF",
+  "US_NYC",
+  "US_LA",
+  "US_SEA",
+  "US_BOS",
+  "CA_TOR",
+  "CA_VAN",
+] as const;
+
 /** Food the person enjoys on a date (CHG-001 D4): soft, for ranking and choosing a venue. */
 export const TASTES = ["spicy", "mild", "light", "rich", "sweet", "sour", "savory"] as const;
 export const ATMOSPHERES = ["quiet", "lively", "cozy", "outdoor", "elegant", "casual"] as const;
@@ -174,6 +236,94 @@ export const FACTS = {
     visibilities: PRIVATE_FIRST,
     about: "A broad category only, optional; never an employer or a job title (PRD-001 §4.1 S1).",
   },
+  "self.gender": {
+    subject: "self",
+    value: { kind: "choice", options: GENDERS },
+    required: false,
+    hard: true,
+    visibilities: ["matching", "private"],
+    about: "Gender identity used for bilateral matching once confirmed.",
+  },
+  "seeking.genders": {
+    subject: "seeking",
+    value: { kind: "choices", options: GENDERS, maxItems: GENDERS.length },
+    required: false,
+    hard: true,
+    visibilities: ["matching", "private"],
+    about: "Genders the person is open to dating once confirmed.",
+  },
+  "self.birth_year": {
+    subject: "self",
+    value: { kind: "int", min: 1930, max: 2008, unit: "year" },
+    required: false,
+    hard: false,
+    visibilities: ["matching", "private"],
+    about: "Birth year used to derive adult age for bilateral age-range filtering.",
+  },
+  "self.social_energy": {
+    subject: "self",
+    value: { kind: "choice", options: SOCIAL_ENERGIES },
+    required: false,
+    hard: false,
+    visibilities: MATCHING_FIRST,
+    about: "Social energy and conversation tempo preference.",
+  },
+  "self.drinking": {
+    subject: "self",
+    value: { kind: "choice", options: DRINKING_HABITS },
+    required: false,
+    hard: false,
+    visibilities: MATCHING_FIRST,
+    about: "Alcohol habit.",
+  },
+  "self.smoking": {
+    subject: "self",
+    value: { kind: "choice", options: SMOKING_HABITS },
+    required: false,
+    hard: false,
+    visibilities: MATCHING_FIRST,
+    about: "Smoking habit.",
+  },
+  "self.family_plans": {
+    subject: "self",
+    value: { kind: "choice", options: FAMILY_PLANS },
+    required: false,
+    hard: false,
+    visibilities: PRIVATE_FIRST,
+    about: "Long-term family plans.",
+  },
+  "self.attachment_style": {
+    subject: "self",
+    value: { kind: "choice", options: ATTACHMENT_STYLES },
+    required: false,
+    hard: false,
+    visibilities: PRIVATE_FIRST,
+    about: "Relational security and emotional closeness cadence.",
+  },
+  "self.conflict_repair": {
+    subject: "self",
+    value: { kind: "choice", options: CONFLICT_REPAIR_STYLES },
+    required: false,
+    hard: false,
+    visibilities: PRIVATE_FIRST,
+    about: "How the person repairs friction and misunderstanding.",
+  },
+  "self.conversation_depth": {
+    subject: "self",
+    value: { kind: "choice", options: CONVERSATION_DEPTHS },
+    required: false,
+    hard: false,
+    visibilities: MATCHING_FIRST,
+    about: "Natural conversational wavelength and storytelling/listening balance.",
+  },
+  "self.novelty_drive": {
+    subject: "self",
+    value: { kind: "choice", options: NOVELTY_DRIVES },
+    required: false,
+    hard: false,
+    visibilities: MATCHING_FIRST,
+    about: "Appetite for novelty, spontaneity, and shared adventure vs sanctuary.",
+  },
   "seeking.age_range": {
     subject: "seeking",
     value: { kind: "range", min: 18, max: 99, unit: "years" },
@@ -252,11 +402,11 @@ export const FACTS = {
   },
   "date.budget_per_person": {
     subject: "date",
-    value: { kind: "money", currencies: ["CNY"], maxMinor: 100_000 },
+    value: { kind: "money", currencies: CURRENCIES, maxMinor: 100_000 },
     required: true,
     hard: true,
     visibilities: ["matching", "private"],
-    about: "The most the person will pay for one date, in minor units (fen).",
+    about: "The most the person will pay for one date, in minor units (fen/cents).",
   },
   "date.cuisines": {
     subject: "date",

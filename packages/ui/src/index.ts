@@ -1,3 +1,16 @@
+export {
+  AURA_IDS,
+  AURA_LABELS,
+  AURA_THEMES,
+  CURATED_AURA_IDS,
+  PRE_CONNECT_AURA,
+  isAuraId,
+  isCuratedAuraId,
+  resolveAuraTheme,
+  sanitizeAuraId,
+  sanitizeCuratedAuraId,
+} from "./aura.js";
+export type { AuraId, AuraSchemeTokens, AuraTheme, CuratedAuraId, PersonalAuraId } from "./aura.js";
 export { AA_LARGE_TEXT, AA_NON_TEXT, AA_TEXT, contrastRatio, luminance } from "./contrast.js";
 export {
   COLOR_SCHEMES,

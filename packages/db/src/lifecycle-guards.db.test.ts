@@ -6,6 +6,7 @@ import type { Lifecycle } from "@serendipity/domain";
 import { ACCOUNT_LIFECYCLE } from "@serendipity/identity";
 import { INVITE_LIFECYCLE } from "@serendipity/invitations";
 import { MEDIA_LIFECYCLE } from "@serendipity/media";
+import { PAYMENT_LIFECYCLE, REFUND_LIFECYCLE } from "@serendipity/payments";
 import { DELETION_LIFECYCLE } from "@serendipity/privacy";
 import { VERSION_LIFECYCLE } from "@serendipity/profile";
 import { REPORT_LIFECYCLE } from "@serendipity/safety";
@@ -212,6 +213,66 @@ const reports: Table<(typeof REPORT_LIFECYCLE.states)[number]> = {
     ),
 };
 
+const PAID_STATES = new Set([
+  "PAID",
+  "REFUND_REQUESTED",
+  "PARTIALLY_REFUNDED",
+  "REFUNDED",
+  "DISPUTED",
+]);
+
+const paymentOrders: Table<(typeof PAYMENT_LIFECYCLE.states)[number]> = {
+  lifecycle: PAYMENT_LIFECYCLE,
+  async insert(state) {
+    const [a, b] = [await newUser(), await newUser()];
+    const { rows: dRows } = await admin.query<{ id: string }>(
+      "INSERT INTO app.dates (user_a, user_b) VALUES ($1, $2) RETURNING id",
+      [a, b],
+    );
+    const { rows } = await admin.query<{ id: string }>(
+      `INSERT INTO app.payment_orders
+         (date_id, user_id, amount_minor, currency, state, provider, idempotency_key, paid_at)
+       VALUES ($1, $2, 8800, 'CNY', $3, 'sandbox-pay', gen_random_uuid()::text,
+               CASE WHEN $4 THEN now() ELSE NULL END)
+       RETURNING id`,
+      [dRows[0]?.id, a, state, PAID_STATES.has(state)],
+    );
+    return rows[0]?.id ?? "";
+  },
+  update: (id, to) =>
+    app.query(
+      `UPDATE app.payment_orders SET state = $2,
+         paid_at = CASE WHEN $3 THEN coalesce(paid_at, now()) ELSE paid_at END
+       WHERE id = $1`,
+      [id, to, PAID_STATES.has(to)],
+    ),
+};
+
+const SETTLED_REFUND = new Set(["SUCCEEDED", "FAILED"]);
+
+const refunds: Table<(typeof REFUND_LIFECYCLE.states)[number]> = {
+  lifecycle: REFUND_LIFECYCLE,
+  async insert(state) {
+    const orderId = await paymentOrders.insert("PAID");
+    const { rows } = await admin.query<{ id: string }>(
+      `INSERT INTO app.refunds
+         (payment_order_id, amount_minor, state, reason, requested_by, idempotency_key, settled_at)
+       VALUES ($1, 8800, $2, 'user_cancel', 'user', gen_random_uuid()::text,
+               CASE WHEN $3 THEN now() ELSE NULL END)
+       RETURNING id`,
+      [orderId, state, SETTLED_REFUND.has(state)],
+    );
+    return rows[0]?.id ?? "";
+  },
+  update: (id, to) =>
+    app.query(
+      `UPDATE app.refunds SET state = $2,
+         settled_at = CASE WHEN $3 THEN coalesce(settled_at, now()) ELSE NULL END
+       WHERE id = $1`,
+      [id, to, SETTLED_REFUND.has(to)],
+    ),
+};
+
 async function attempt(update: () => Promise<unknown>): Promise<"allowed" | "refused"> {
   try {
     await update();
@@ -233,6 +294,8 @@ describe.each([
   ["app.auth_challenges.status", challenges],
   ["app.auth_sessions.status", sessions],
   ["app.safety_reports.status", reports],
+  ["app.payment_orders.state", paymentOrders],
+  ["app.refunds.state", refunds],
 ] as const)("%s", (_name, table: Table<string>) => {
   it("allows exactly the moves its lifecycle declares", async () => {
     const { lifecycle } = table;

@@ -62,6 +62,19 @@ describe("validateValue", () => {
       { currency: "CNY", max_minor: 8800 },
       { currency: "CNY", max_minor: 8800 },
     ],
+    [
+      "date.budget_per_person",
+      { currency: "USD", max_minor: 4500 },
+      { currency: "USD", max_minor: 4500 },
+    ],
+    [
+      "date.budget_per_person",
+      { currency: "CAD", max_minor: 5000 },
+      { currency: "CAD", max_minor: 5000 },
+    ],
+    ["self.gender", "woman", "woman"],
+    ["seeking.genders", ["woman", "man"], ["man", "woman"]],
+    ["self.birth_year", 1998, 1998],
   ])("accepts and normalises %s", (key, value, normalised) => {
     expect(check(key, value)).toEqual({ ok: true, value: normalised });
   });
@@ -101,7 +114,7 @@ describe("validateValue", () => {
         { day: "sat", from: "11:00", to: "13:00" },
       ],
     ],
-    ["date.budget_per_person", { currency: "USD", max_minor: 100 }],
+    ["date.budget_per_person", { currency: "EUR", max_minor: 100 }],
     ["date.budget_per_person", { currency: "CNY", max_minor: -1 }],
     ["date.budget_per_person", { currency: "CNY", max_minor: 100_001 }],
   ])("refuses %s = %j", (key, value) => {

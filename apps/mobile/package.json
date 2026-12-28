@@ -2,7 +2,7 @@
   "name": "@serendipity/mobile",
   "version": "0.0.0",
   "private": true,
-  "description": "The 不期 app (React Native + Expo): sign-in, notification permission and the four main pages, against a mock backend.",
+  "description": "Serendip mobile app (React Native + Expo): 1-line AI-agent onboarding, editorial in-person date cards, and double-blind contact swap.",
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
@@ -10,6 +10,12 @@
     "android": "expo start --android",
     "web": "expo start --web",
     "export:web": "expo export --platform web",
+    "android:play": "eas build --platform android --profile production",
+    "android:submit": "eas submit --platform android --profile production",
+    "android:apk": "eas build --platform android --profile preview",
+    "ios:testflight": "eas build --platform ios --profile testflight --auto-submit",
+    "ios:build:testflight": "eas build --platform ios --profile testflight",
+    "ios:submit:testflight": "eas submit --platform ios --profile testflight",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {

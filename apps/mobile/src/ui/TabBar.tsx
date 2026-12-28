@@ -1,15 +1,16 @@
-import { RADIUS, SHADOW, SPACE } from "@serendipity/ui";
-import { Pressable, View } from "react-native";
+import { MOTION, SPACE } from "@serendipity/ui";
+import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { TAB_LABELS } from "../copy";
 import { TABS } from "../shell/state";
 import type { Tab } from "../shell/state";
 import { AppText } from "./AppText";
+import { useReducedMotion } from "./Breathing";
 import { Glass } from "./Glass";
 import { Icon } from "./Icon";
 import type { IconName } from "./Icon";
-import { useMaterials, usePalette } from "./theme";
+import { useTheme } from "./theme";
 import { touchTarget } from "./touch";
 
 const ICON_OF: Readonly<Record<Tab, IconName>> = {
@@ -20,8 +21,10 @@ const ICON_OF: Readonly<Record<Tab, IconName>> = {
 };
 
 /**
- * The four pages (PRD-001 §3.1) as a floating glass capsule. The selected page
- * sits in a white pill: ink label, coral icon. Every tab has a text label.
+ * Floating Liquid Glass navigation tray (Soft Future Minimal):
+ * high-clarity translucent capsule where the active tab sits in a bright white
+ * pill inset with rose icon and label, with smooth 60fps tactile feedback that
+ * settles instantaneously under Reduce Motion.
  */
 export function TabBar({
   current,
@@ -30,9 +33,18 @@ export function TabBar({
   readonly current: Tab;
   readonly onSelect: (tab: Tab) => void;
 }) {
-  const palette = usePalette();
-  const materials = useMaterials();
+  const { palette, materials, scheme } = useTheme();
   const insets = useSafeAreaInsets();
+  const reduced = useReducedMotion();
+  const webTransition =
+    Platform.OS === "web"
+      ? ({
+          transition: reduced
+            ? "none"
+            : `background-color ${String(MOTION.tabIndicatorMs)}ms ease, transform 140ms ease-out, box-shadow ${String(MOTION.tabIndicatorMs)}ms ease`,
+        } as object)
+      : {};
+
   return (
     <View
       pointerEvents="box-none"
@@ -43,8 +55,17 @@ export function TabBar({
         bottom: Math.max(insets.bottom, SPACE.lg),
       }}
     >
-      <Glass raised radius={RADIUS.pill} style={{ padding: SPACE.xs }}>
-        <View role="tablist" style={{ flexDirection: "row" }}>
+      <Glass
+        radius={27}
+        tint={scheme === "dark" ? materials.glassRaised : "rgba(255,255,255,0.48)"}
+        style={{
+          padding: 6,
+          width: "100%",
+          maxWidth: 420,
+          alignSelf: "center",
+        }}
+      >
+        <View role="tablist" style={{ flexDirection: "row", gap: 4 }}>
           {TABS.map((tab) => {
             const selected = tab === current;
             return (
@@ -56,23 +77,32 @@ export function TabBar({
                 onPress={() => {
                   onSelect(tab);
                 }}
-                style={{
-                  ...touchTarget(),
-                  flex: 1,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 2,
-                  paddingVertical: SPACE.sm,
-                  borderRadius: RADIUS.pill,
-                  backgroundColor: selected ? materials.glassSelected : "transparent",
-                  boxShadow: selected ? SHADOW.selected : "none",
-                }}
+                style={({ pressed }) => [
+                  {
+                    ...touchTarget(),
+                    flex: 1,
+                    alignItems: "center" as const,
+                    justifyContent: "center" as const,
+                    gap: 3,
+                    paddingVertical: SPACE.sm,
+                    borderRadius: 20,
+                    backgroundColor: selected ? materials.glassSelected : "transparent",
+                    transform: [{ scale: pressed && !reduced ? MOTION.pressScale : 1 }],
+                    boxShadow: selected
+                      ? scheme === "dark"
+                        ? "0px 4px 14px rgba(0,0,0,0.36)"
+                        : "0px 2px 13px rgba(226,122,144,0.17)"
+                      : "none",
+                  },
+                  webTransition,
+                ]}
               >
                 <Icon
                   name={ICON_OF[tab]}
-                  color={selected ? palette.accentStrong : palette.textSecondary}
+                  size={20}
+                  color={selected ? palette.accentText : palette.textSecondary}
                 />
-                <AppText variant="footnote" color={selected ? "text" : "textSecondary"}>
+                <AppText variant="footnote" color={selected ? "accentText" : "textSecondary"}>
                   {TAB_LABELS[tab]}
                 </AppText>
               </Pressable>

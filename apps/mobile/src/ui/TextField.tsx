@@ -13,12 +13,16 @@ export interface TextFieldProps {
   readonly value: string;
   readonly onChangeText: (value: string) => void;
   readonly hint?: string;
+  readonly placeholder?: string;
   readonly keyboardType?: KeyboardTypeOptions;
   readonly textContentType?: "telephoneNumber" | "oneTimeCode";
   readonly maxLength?: number;
   /** Fixed text before the value, inside the field (e.g. "+86"). Not part of the value. */
   readonly prefix?: string;
   readonly autoFocus?: boolean;
+  readonly multiline?: boolean;
+  readonly onSubmitEditing?: () => void;
+  readonly editable?: boolean;
 }
 
 /**
@@ -30,11 +34,15 @@ export function TextField({
   value,
   onChangeText,
   hint,
+  placeholder,
   keyboardType,
   textContentType,
   maxLength,
   prefix,
   autoFocus,
+  multiline = false,
+  onSubmitEditing,
+  editable = true,
 }: TextFieldProps) {
   const palette = usePalette();
   const materials = useMaterials();
@@ -48,9 +56,9 @@ export function TextField({
       <View
         style={{
           ...touchTarget(),
-          minHeight: 52,
+          minHeight: multiline ? 88 : 52,
           flexDirection: "row",
-          alignItems: "center",
+          alignItems: multiline ? "flex-start" : "center",
           gap: SPACE.md,
           backgroundColor: materials.fill,
           borderRadius: RADIUS.md,
@@ -58,6 +66,7 @@ export function TextField({
           borderWidth: 1.5,
           borderColor: focused ? palette.focus : "transparent",
           paddingHorizontal: SPACE.lg,
+          paddingVertical: multiline ? SPACE.md : 0,
         }}
       >
         {prefix === undefined ? null : (
@@ -68,6 +77,8 @@ export function TextField({
         <TextInput
           aria-label={label}
           accessibilityHint={hint}
+          placeholder={placeholder}
+          placeholderTextColor={palette.textSecondary}
           value={value}
           onChangeText={onChangeText}
           onFocus={() => {
@@ -76,10 +87,13 @@ export function TextField({
           onBlur={() => {
             setFocused(false);
           }}
+          onSubmitEditing={onSubmitEditing}
           keyboardType={keyboardType}
           textContentType={textContentType}
           maxLength={maxLength}
           autoFocus={autoFocus}
+          multiline={multiline}
+          editable={editable}
           autoCorrect={false}
           selectionColor={palette.accentStrong}
           style={{
@@ -88,8 +102,6 @@ export function TextField({
             flex: 1,
             alignSelf: "stretch",
             color: palette.text,
-            // The box above draws the field; the input itself stays clear.
-            // react-native-web passes this to CSS: no browser focus box inside the coral ring.
             ...(Platform.OS === "web" ? ({ outlineStyle: "none", outlineWidth: 0 } as object) : {}),
           }}
         />

@@ -1,15 +1,14 @@
-// Liquid Glass on iOS and Android. iOS 26 draws Apple's own material
-// (expo-glass-effect); older iOS and Android use a light blur; anything else
-// gets clear translucent white. The web version is Glass.web.tsx.
-import { GLASS, RADIUS, SHADOW } from "@serendipity/ui";
+// Liquid Glass on iOS and Android. Adapts cleanly between light and dark schemes.
+import { GLASS, RADIUS } from "@serendipity/ui";
 import { BlurView } from "expo-blur";
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 
 import type { GlassProps } from "./glass-props";
-import { useMaterials } from "./theme";
+import { useTheme } from "./theme";
 
 const liquid = (() => {
+  if (Platform.OS !== "ios") return false;
   try {
     return isLiquidGlassAvailable();
   } catch {
@@ -25,13 +24,25 @@ export function Glass({
   style,
   children,
 }: GlassProps) {
-  const materials = useMaterials();
+  const { scheme, materials, shadows } = useTheme();
   const shape = { borderRadius: radius, borderCurve: "continuous" as const };
+  const androidSurface =
+    scheme === "dark"
+      ? raised
+        ? "rgba(38,41,56,0.88)"
+        : "rgba(28,30,42,0.78)"
+      : raised
+        ? "rgba(255,255,255,0.86)"
+        : "rgba(255,255,255,0.74)";
+  const surfaceColor =
+    tint ??
+    (Platform.OS === "android" ? androidSurface : raised ? materials.glassRaised : materials.glass);
+
   return (
     <View
       style={[
         shape,
-        { boxShadow: halo ? SHADOW.halo : raised ? SHADOW.float : SHADOW.soft },
+        { boxShadow: halo ? shadows.halo : raised ? shadows.float : shadows.soft },
         style,
       ]}
     >
@@ -39,26 +50,19 @@ export function Glass({
         {liquid ? (
           <GlassView
             glassEffectStyle="regular"
-            colorScheme="light"
-            tintColor={tint ?? (raised ? materials.glassRaised : materials.glass)}
+            colorScheme={scheme}
+            tintColor={surfaceColor}
             style={StyleSheet.absoluteFill}
           />
-        ) : (
-          <BlurView
-            intensity={GLASS.blurIntensity}
-            tint="light"
-            blurMethod="dimezisBlurView"
-            style={StyleSheet.absoluteFill}
-          />
-        )}
+        ) : Platform.OS === "ios" ? (
+          <BlurView intensity={GLASS.blurIntensity} tint={scheme} style={StyleSheet.absoluteFill} />
+        ) : null}
         <View
           style={[
             StyleSheet.absoluteFill,
             shape,
             {
-              backgroundColor: liquid
-                ? "transparent"
-                : (tint ?? (raised ? materials.glassRaised : materials.glass)),
+              backgroundColor: liquid ? "transparent" : surfaceColor,
               borderWidth: StyleSheet.hairlineWidth,
               borderColor: materials.glassHighlight,
             },

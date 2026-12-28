@@ -1,16 +1,14 @@
 /**
- * Design tokens for every 不期 app: the 剧集版 (episode) soft light, chosen by
- * the owner on 2026-11-18 over the restrained 克制版.
+ * Design tokens for every 不期 app: the 剧集版 (episode) soft light, plus a
+ * companion luminous dark scheme ("夜光"), paired with Apple frosted-glass optics.
  *
- * A blush-white page lit by saturated fields of pink, peach, lavender, mint
- * and powder blue, after the colour of Black Mirror's "Nosedive" (its colour
- * only: no ratings, scores or photos). Glass is clear and thin; coral stays a
- * small accent. Plain values only, so they can be checked without a renderer.
- * Components live in the apps and take every colour, size and space from here.
+ * Light: a blush-white page lit by saturated fields of pink, peach, lavender,
+ * mint and powder blue.
+ * Dark: deep midnight obsidian lit by muted jewel-tone fields of rose, jade,
+ * amber, indigo and amethyst so glass catches light gently at night.
  */
 
-/** One scheme for now. A dark scheme is a later design decision. */
-export const COLOR_SCHEMES = ["light"] as const;
+export const COLOR_SCHEMES = ["light", "dark"] as const;
 export type ColorScheme = (typeof COLOR_SCHEMES)[number];
 
 /** Opaque colours. Every text and control pair among them is contrast-tested. */
@@ -20,23 +18,16 @@ export interface Palette {
   /** Quiet areas: grouped backgrounds, wells. */
   readonly backgroundSecondary: string;
   readonly text: string;
-  /**
-   * Secondary text: #4E525A. The 剧集版 draft's #5C616A falls to 3.84:1 where
-   * secondary text sits straight on the centre of the blush light (the AI
-   * page); #4E525A keeps 4.84:1 there and still reads as grey.
-   */
+  /** Secondary text, WCAG AA >= 4.5:1 over page and ambient fields. */
   readonly textSecondary: string;
   /** The primary action's fill (Apple-style ink capsule) and its text. */
   readonly ink: string;
   readonly onInk: string;
-  /**
-   * The brand coral. Decorative only (glows, dots, illustration details): at
-   * 2.74:1 on white it may carry neither text nor state.
-   */
+  /** Decorative coral accent (< 3:1; glows, dots, illustration accents only). */
   readonly accent: string;
-  /** Coral that carries state (toggle on, selected icon): enough for controls (3:1). */
+  /** Coral that carries state (toggle on, selected icon): >= 3:1. */
   readonly accentStrong: string;
-  /** Deep coral for text and links, and for text on the coral tint (`accentFill`). */
+  /** Accessible coral for text, links, and badges: >= 4.5:1. */
   readonly accentText: string;
   /** Errors and destructive actions, as text. */
   readonly danger: string;
@@ -58,18 +49,31 @@ export const PALETTES: Readonly<Record<ColorScheme, Palette>> = {
     danger: "#c4262e",
     focus: "#e8435e",
   },
+  dark: {
+    background: "#12131a",
+    backgroundSecondary: "#1a1c26",
+    text: "#f4f5f9",
+    textSecondary: "#b8bcc9",
+    ink: "#f4f5f9",
+    onInk: "#12131a",
+    accent: "#8f3b4d",
+    accentStrong: "#ff6b81",
+    accentText: "#ffa6b6",
+    danger: "#ff8c94",
+    focus: "#ff6b81",
+  },
 };
 
 /**
- * Translucent materials (Liquid Glass). Not contrast-tested on their own:
- * text always sits on them over a white page, never over a photo.
+ * Translucent Apple frosted-glass materials. Not contrast-tested on their own:
+ * text always sits on them over the page background.
  */
 export interface Materials {
   /** Glass surfaces: cards, grouped lists. */
   readonly glass: string;
   /** Floating glass: the tab bar, sheets. */
   readonly glassRaised: string;
-  /** The selected tab: near-white, lifted by a coral glow. */
+  /** The selected tab: lifted by a coral glow. */
   readonly glassSelected: string;
   /** The thin light catching a glass edge. */
   readonly glassHighlight: string;
@@ -87,11 +91,7 @@ export interface Materials {
   readonly tintMint: string;
   readonly tintPeach: string;
   readonly tintBlush: string;
-  /**
-   * Ambient light behind the glass (the 剧集版, 2026-11-18): saturated fields
-   * of blush, mint, peach, powder blue and lavender on a blush-white page,
-   * drawn as radial fades, so the glass has something to catch.
-   */
+  /** Ambient light fields behind the glass. */
   readonly glowBlush: string;
   readonly glowMint: string;
   readonly glowPeach: string;
@@ -105,10 +105,10 @@ export interface Materials {
 
 export const MATERIALS: Readonly<Record<ColorScheme, Materials>> = {
   light: {
-    glass: "rgba(255,255,255,0.5)",
-    glassRaised: "rgba(255,255,255,0.62)",
+    glass: "rgba(255,255,255,0.56)",
+    glassRaised: "rgba(255,255,255,0.72)",
     glassSelected: "rgba(255,255,255,0.95)",
-    glassHighlight: "rgba(255,255,255,0.8)",
+    glassHighlight: "rgba(255,255,255,0.85)",
     separator: "rgba(20,25,35,0.06)",
     fill: "rgba(118,122,135,0.09)",
     toggleOff: "rgba(118,122,135,0.20)",
@@ -124,6 +124,27 @@ export const MATERIALS: Readonly<Record<ColorScheme, Materials>> = {
     glowLavender: "#e1d0ff",
     glowCoral: "#ff6b81",
     glowStrength: 0.82,
+  },
+  dark: {
+    glass: "rgba(28,30,42,0.64)",
+    glassRaised: "rgba(38,41,56,0.78)",
+    glassSelected: "rgba(56,60,82,0.92)",
+    glassHighlight: "rgba(255,255,255,0.16)",
+    separator: "rgba(255,255,255,0.08)",
+    fill: "rgba(160,168,195,0.14)",
+    toggleOff: "rgba(160,168,195,0.24)",
+    accentFill: "rgba(92,32,48,0.85)",
+    ring: "rgba(255,166,182,0.45)",
+    tintMint: "rgba(26,74,58,0.65)",
+    tintPeach: "rgba(86,52,38,0.68)",
+    tintBlush: "rgba(92,36,54,0.68)",
+    glowBlush: "#6b2840",
+    glowMint: "#1f5948",
+    glowPeach: "#693e2e",
+    glowPowder: "#2b3f70",
+    glowLavender: "#4a3370",
+    glowCoral: "#ff6b81",
+    glowStrength: 0.55,
   },
 };
 
@@ -171,12 +192,12 @@ export const SHADOW = {
   thumb: "0px 2px 6px rgba(23,25,29,0.12)",
 } as const;
 
-/** Glass optics: thin and clear, never frosted plastic. */
+/** Apple frosted-glass optics: saturated Gaussian backdrop blur with specular rim. */
 export const GLASS = {
   /** expo-blur intensity, 1–100. */
-  blurIntensity: 40,
+  blurIntensity: 55,
   /** The same on the web. */
-  webBackdrop: "blur(30px) saturate(180%)",
+  webBackdrop: "blur(36px) saturate(200%)",
 } as const;
 
 /** Motion: slow and calm. Off when the person asks for reduced motion. */
@@ -184,6 +205,9 @@ export const MOTION = {
   breatheMs: 4200,
   breatheScale: 1.04,
   pressScale: 0.97,
+  sheetEnterMs: 220,
+  cardFlipMs: 240,
+  tabIndicatorMs: 180,
 } as const;
 
 /**
@@ -201,13 +225,7 @@ export interface TextStyleToken {
   readonly fontFamily?: string;
 }
 
-/**
- * The type scale, after Apple's (SF Pro and PingFang SC on Apple devices), at
- * the default text size. Apps never fix a height around text and never turn
- * font scaling off, so every step grows with the person's text size.
- */
 export const TYPE = {
-  /** Big numerals: the time of a date. Outfit ExtraLight, tight tracking. */
   numeral: {
     fontSize: 84,
     lineHeight: 96,
@@ -215,7 +233,13 @@ export const TYPE = {
     letterSpacing: -2,
     fontFamily: "Outfit_200ExtraLight",
   },
-  /** The sign-in line: large, medium weight, airy. */
+  passcode: {
+    fontSize: 48,
+    lineHeight: 58,
+    fontWeight: "300",
+    letterSpacing: 4,
+    fontFamily: "Outfit_300Light",
+  },
   hero: { fontSize: 32, lineHeight: 44, fontWeight: "500", letterSpacing: 0.5 },
   largeTitle: { fontSize: 34, lineHeight: 41, fontWeight: "700", letterSpacing: 0.2 },
   title: { fontSize: 24, lineHeight: 32, fontWeight: "600" },
@@ -225,7 +249,6 @@ export const TYPE = {
   label: { fontSize: 16, lineHeight: 21, fontWeight: "500" },
   subhead: { fontSize: 15, lineHeight: 21, fontWeight: "400" },
   footnote: { fontSize: 13, lineHeight: 18, fontWeight: "400" },
-  /** Small Latin labels ("INVITATION", "Serendipity"): Outfit Light, spaced. */
   latin: {
     fontSize: 13,
     lineHeight: 18,
@@ -233,9 +256,7 @@ export const TYPE = {
     letterSpacing: 2,
     fontFamily: "Outfit_300Light",
   },
-  /** One digit of a one-time code: Outfit Light. */
   digit: { fontSize: 28, lineHeight: 34, fontWeight: "300", fontFamily: "Outfit_300Light" },
-  /** Amounts: Outfit Medium. */
   amount: { fontSize: 20, lineHeight: 26, fontWeight: "500", fontFamily: "Outfit_500Medium" },
 } as const satisfies Record<string, TextStyleToken>;
 

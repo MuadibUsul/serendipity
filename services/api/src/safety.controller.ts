@@ -3,14 +3,15 @@ import type { SafetyRepository } from "@serendipity/db";
 import { parseReport } from "@serendipity/safety";
 import type { FastifyRequest } from "fastify";
 
+import { ownField } from "./body.js";
 import type { Callers } from "./callers.js";
 import { isUuid } from "./callers.js";
 import { ApiError } from "./errors.js";
-import { CALLERS, CLOCK, SAFETY } from "./tokens.js";
+import type { Metrics } from "./metrics.js";
+import { CALLERS, CLOCK, METRICS, SAFETY } from "./tokens.js";
 import { traceOf } from "./tracing.js";
 
-const field = (body: unknown, name: string): unknown =>
-  typeof body === "object" && body !== null ? (body as Record<string, unknown>)[name] : undefined;
+const field = (body: unknown, name: string): unknown => ownField(body, name);
 
 /**
  * Reporting someone you had a date with (PRD-001 §8.1, ADR-0022). The
@@ -24,6 +25,7 @@ export class SafetyController {
     @Inject(SAFETY) private readonly safety: SafetyRepository,
     @Inject(CALLERS) private readonly callers: Callers,
     @Inject(CLOCK) private readonly clock: () => Date,
+    @Inject(METRICS) private readonly metrics: Metrics,
   ) {}
 
   private async caller(request: FastifyRequest): Promise<string> {
@@ -53,6 +55,10 @@ export class SafetyController {
       },
     );
     if (outcome.kind === "not_found") throw new ApiError("not_found");
+    this.metrics.observeSafetyEvent("report_filed");
+    if (outcome.risk === "high") {
+      this.metrics.observeSafetyEvent("high_risk_hold");
+    }
     return { status: "received" };
   }
 

@@ -346,5 +346,79 @@ export function pgAuthRepository(pool: TransactionPool & Queryable): AuthReposit
       );
       return rows[0]?.user_id ?? null;
     },
+
+    issueDirectSession({ userId: requestedUserId, phoneHash, now, tokens }) {
+      return inAuditedTransaction(pool, async (tx) => {
+        let userId = requestedUserId;
+        let created = false;
+
+        if (userId !== undefined) {
+          const existing = await tx.db.query<{ status: string }>(
+            "SELECT status FROM app.users WHERE id = $1 FOR UPDATE",
+            [userId],
+          );
+          const row = existing.rows[0];
+          if (row === undefined || CLOSED.includes(row.status)) {
+            await audit(tx, "auth.agent_session.refused", null, {
+              type: "user",
+              id: userId,
+            });
+            return { ok: false, refusal: "account_closed" } as const;
+          }
+        } else if (phoneHash !== undefined) {
+          const banned = await tx.db.query(
+            "SELECT 1 FROM app.auth_banned_phones WHERE phone_hash = $1",
+            [phoneHash],
+          );
+          if (banned.rowCount !== 0) {
+            return { ok: false, refusal: "account_closed" } as const;
+          }
+          const acct = await tx.db.query<{ user_id: string; status: string }>(
+            `SELECT a.user_id, u.status FROM app.auth_phone_accounts a
+             JOIN app.users u ON u.id = a.user_id WHERE a.phone_hash = $1 FOR UPDATE OF u`,
+            [phoneHash],
+          );
+          if (acct.rows[0] !== undefined) {
+            if (CLOSED.includes(acct.rows[0].status)) {
+              return { ok: false, refusal: "account_closed" } as const;
+            }
+            userId = acct.rows[0].user_id;
+          } else {
+            const inserted = await tx.db.query<{ id: string }>(
+              "INSERT INTO app.users (status) VALUES ('active') RETURNING id",
+            );
+            userId = inserted.rows[0]?.id ?? "";
+            created = true;
+            await tx.db.query(
+              "INSERT INTO app.auth_phone_accounts (phone_hash, user_id) VALUES ($1, $2)",
+              [phoneHash, userId],
+            );
+          }
+        } else {
+          const inserted = await tx.db.query<{ id: string }>(
+            "INSERT INTO app.users (status) VALUES ('active') RETURNING id",
+          );
+          userId = inserted.rows[0]?.id ?? "";
+          created = true;
+        }
+
+        if (created || requestedUserId === undefined) {
+          await tx.db.query(
+            "UPDATE app.users SET status = 'active', updated_at = $2 WHERE id = $1 AND status = 'pending'",
+            [userId, now],
+          );
+        }
+
+        const session = await insertSession(tx.db, userId, null, tokens, now);
+        await audit(
+          tx,
+          "auth.agent_session",
+          userId,
+          { type: "auth_session", id: session },
+          { created },
+        );
+        return { ok: true, userId, created } as const;
+      });
+    },
   };
 }

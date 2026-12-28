@@ -86,10 +86,24 @@ describe("environment definitions (infra/environments)", () => {
     }
   });
 
-  it("switch every feature flag off", () => {
+  it("keeps non-prod feature flags off and prod cold-start safety flags explicit", () => {
+    const knownFlags = new Set(Object.keys(FEATURE_FLAGS));
     for (const definition of definitions) {
-      expect(Object.keys(definition.features).sort()).toEqual(Object.keys(FEATURE_FLAGS).sort());
-      expect(Object.values(definition.features).every((on) => !on)).toBe(true);
+      for (const key of Object.keys(definition.features)) {
+        expect(knownFlags.has(key), `unknown flag ${key} in ${definition.env}`).toBe(true);
+      }
+      if (definition.env === "prod") {
+        expect(Object.keys(definition.features).sort()).toEqual(Object.keys(FEATURE_FLAGS).sort());
+        expect(definition.features).toEqual({
+          visualMatching: false,
+          a2aNegotiation: true,
+          paidBooking: false,
+          liveChat: true,
+          requireKyc: false,
+        });
+      } else {
+        expect(Object.values(definition.features).every((on) => !on)).toBe(true);
+      }
     }
   });
 });
@@ -219,7 +233,10 @@ describe("parsing", () => {
       a2aNegotiation: false,
       paidBooking: false,
       liveChat: true,
+      requireKyc: false,
     });
+    const withKyc = loadConfig({ ...base, FEATURE_REQUIRE_KYC: "true" });
+    expect(withKyc.ok && withKyc.config.features.requireKyc).toBe(true);
     expect(problemsOf({ ...base, FEATURE_PAID_BOOKING: "yes" }).join("\n")).toMatch(
       /FEATURE_PAID_BOOKING/,
     );

@@ -5,4 +5,15 @@ coverage/
 .env
 .env.*
 !.env.example
+!.env.*.example
 .expo/
+infra/dist/
+backups/
+*.dump
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+*.log
+.DS_Store
+Thumbs.db

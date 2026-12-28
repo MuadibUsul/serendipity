@@ -153,6 +153,11 @@ function next(date: DateRecord, event: DateEvent): Step {
       return state === "DRAFT" ? to("ELIGIBLE") : ILLEGAL;
     case "VERIFIER_REJECTED":
       return state === "DRAFT" ? to("CANCELLED_BEFORE_PAYMENT") : ILLEGAL;
+    case "MATCH_ARRANGED":
+      if (state !== "ELIGIBLE") return ILLEGAL;
+      // No user acceptance or payment events are synthesized. An open café
+      // meeting has no prepaid reservation. Paid venues retain both payment gates.
+      return event.paidBooking ? to("PAYMENT_PENDING", { paymentsOpened: true }) : to("CONFIRMED");
     case "INVITES_SENT":
       return state === "ELIGIBLE" ? to("INVITED") : ILLEGAL;
     case "PARTY_ACCEPTED":
@@ -168,6 +173,7 @@ function next(date: DateRecord, event: DateEvent): Step {
         ? to("VENUE_RESERVED", { venueConfirmed: true })
         : guard("both people must have paid before the venue is booked");
     case "VENUE_FAILED":
+      if (state === "CONFIRMED" && !date.paymentsOpened) return to("CANCELLED_BEFORE_PAYMENT");
       return isOneOf(state, ["BOTH_PAID", "VENUE_RESERVED", "CONFIRMED"])
         ? to("VENUE_UNAVAILABLE", { venueConfirmed: false })
         : ILLEGAL;
@@ -189,6 +195,8 @@ function next(date: DateRecord, event: DateEvent): Step {
     case "FEEDBACK_CLOSED":
       return state === "POST_DATE_FEEDBACK" ? to("CLOSED") : ILLEGAL;
     case "EXPIRE":
+      if (!date.paymentsOpened && isOneOf(state, ["CONFIRMED", "CHECKIN_PARTIAL"]))
+        return to("EXPIRED");
       if (isOneOf(state, ["ELIGIBLE", "INVITED", "BOTH_ACCEPTED"])) return to("EXPIRED");
       if (state === "PAYMENT_PENDING") return to(refundIfPaid(date, "EXPIRED"));
       return ILLEGAL;
@@ -197,7 +205,9 @@ function next(date: DateRecord, event: DateEvent): Step {
         return to("CANCELLED_BEFORE_PAYMENT");
       }
       if (state === "PAYMENT_PENDING") return to(refundIfPaid(date, "CANCELLED_BEFORE_PAYMENT"));
-      return isOneOf(state, PAID_BEFORE_REVEAL) ? to("CANCELLED_REFUND_PENDING") : ILLEGAL;
+      return isOneOf(state, PAID_BEFORE_REVEAL)
+        ? to(refundIfPaid(date, "CANCELLED_BEFORE_PAYMENT"))
+        : ILLEGAL;
     case "NO_SHOW_REPORTED":
       return isOneOf(state, ["CONFIRMED", "CHECKIN_PARTIAL"])
         ? to("NO_SHOW_UNDER_REVIEW")
@@ -207,6 +217,7 @@ function next(date: DateRecord, event: DateEvent): Step {
     case "SAFETY_RESOLVED":
       return state === "SAFETY_HOLD" ? resolveSafety(date, event.resolution) : ILLEGAL;
     case "REVIEW_RESOLVED":
+      if (state === "NO_SHOW_UNDER_REVIEW" && !date.paymentsOpened) return to("CLOSED");
       return state === "NO_SHOW_UNDER_REVIEW" ? to(afterMoneyDecision(event.resolution)) : ILLEGAL;
     case "DISPUTE_OPENED":
       if (!isOneOf(state, DISPUTABLE)) return ILLEGAL;

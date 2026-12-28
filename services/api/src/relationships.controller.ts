@@ -17,6 +17,7 @@ import { parseContact, parseMessageBody } from "@serendipity/relationships";
 import type { ChatRefusal, ContactView } from "@serendipity/relationships";
 import type { FastifyRequest } from "fastify";
 
+import { ownField } from "./body.js";
 import type { Callers } from "./callers.js";
 import { isUuid } from "./callers.js";
 import { ApiError } from "./errors.js";
@@ -112,10 +113,7 @@ export class RelationshipsController {
   ): Promise<MessageBody> {
     const caller = await this.caller(request);
     if (!isUuid(id)) throw new ApiError("not_found");
-    const raw =
-      typeof body === "object" && body !== null
-        ? (body as Record<string, unknown>)["body"]
-        : undefined;
+    const raw = ownField(body, "body");
     const parsed = parseMessageBody(raw);
     if (!parsed.ok)
       throw new ApiError("invalid_request", "Send a message of 1 to 2000 characters.");
@@ -150,11 +148,7 @@ export class RelationshipsController {
   ): Promise<ContactView> {
     const caller = await this.caller(request);
     if (!isUuid(id)) throw new ApiError("not_found");
-    const read = (name: string) =>
-      typeof body === "object" && body !== null
-        ? (body as Record<string, unknown>)[name]
-        : undefined;
-    const parsed = parseContact(read("kind"), read("value"));
+    const parsed = parseContact(ownField(body, "kind"), ownField(body, "value"));
     if (!parsed.ok)
       throw new ApiError("invalid_request", "Choose wechat, phone or other, and one short line.");
     const outcome = await this.relationships.offerContact(caller, id, parsed.card, this.clock());
@@ -177,12 +171,14 @@ export class RelationshipsController {
 
   @Post(":id/leave")
   @HttpCode(204)
+  @Header("cache-control", "no-store")
   async leave(@Req() request: FastifyRequest, @Param("id") id: string): Promise<void> {
     await this.close(request, id, "leave");
   }
 
   @Post(":id/block")
   @HttpCode(204)
+  @Header("cache-control", "no-store")
   async block(@Req() request: FastifyRequest, @Param("id") id: string): Promise<void> {
     await this.close(request, id, "block");
   }

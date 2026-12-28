@@ -1,13 +1,21 @@
 # services/
 
-Backend processes. One modular monolith plus the processes that must scale or fail on their own
-(ARCH-001 §0, ADR-001).
+Deployable backend processes. One modular Fastify/NestJS business API monolith paired with an
+isolated background maintenance and matching worker (ARCH-001 §0, [ADR-0001](../docs/adr/0001-monorepo-location-and-toolchain.md), [ADR-0005](../docs/adr/0005-api-service-skeleton.md)).
 
-| Directory        | What                                                              | Created by                 |
-| ---------------- | ----------------------------------------------------------------- | -------------------------- |
-| `api/`           | Modular business API: identity, consent, profile, dates, payments | `ser-p01-09` (skeleton)    |
-| `voice-gateway/` | Realtime voice session control behind `VoiceProvider`             | `ser-p02-01`, `ser-p02-02` |
-| `worker/`        | Matching, negotiation, booking and refund jobs                    | `ser-p03-05`, `ser-p04-06` |
+| Directory | Workspace             | Purpose & Runtime                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| --------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api/`    | `@serendipity/api`    | Modular business HTTP API: 1-line direct AI-agent onboarding & live pairing (`/v1/agent/{skill.md,pair/*,register,claim,status,sync}`), `+1`/`+86` OTP auth & rotating sessions, home snapshot (`soulMirrorInsight`, `chemistryArchetype`, `icebreakerQuestion`, `10:00–21:30` safe-venue & 3 `matchReasons`), projective Socratic voice/text interviews & `byo-ai-v2` portrait bootstrap (`/v1/interview/import-*`), 18+ KYC webhooks, anonymous invitations, multi-currency (`USD`/`CAD`/`CNY`) AA payments & webhooks, venue check-in, post-date Bayesian micro-reflection feedback, mutual chat & contact swap, GDPR/CCPA privacy export/delete (including long-term memories & `sa_agent_*` tokens), safety reports, RBAC staff console (`/v1/admin/*`), and `/healthz`, `/readyz`, `/metrics` |
+| `worker/` | `@serendipity/worker` | Background worker loop: candidate recall refresh, `[10:00, 21:30]` safe-time intersection, 4-component psychometric soulmate scoring + global maximum-weight cohort assignment, 3-round counterfactual `a2a-match` micro-date rehearsal, verified public venue selection, invitation/payment expiry, post-date state advancement, privacy deletion cleanup, and active heartbeat health reporting                                                                                                                                                                                                                                                                                                                                                                                                   |
 
-Models and agents never hold database, payment-provider or merchant credentials; they call domain
-services that check consent first (ARCH-001 §3).
+## Security & Operational Invariants
+
+- **Consent & domain boundary (ARCH-001 §3):** AI/voice adapters never hold database, payment, or
+  identity credentials; every protected read passes through `@serendipity/consent` (`authorize()`),
+  and every lifecycle mutation is enforced both in TypeScript and in PostgreSQL (`app.guard_transition`).
+- **Production fail-fast (`APP_ENV=prod`):** Both processes validate configuration via
+  `@serendipity/config` before opening sockets—refusing cross-environment databases, non-TLS DB
+  connections, dev secrets, wildcard/HTTP CORS origins, or mock/fake external providers.
+- **4 GB shared VPS tuning:** Multi-stage `linux/amd64` production images (`infra/docker/api.Dockerfile`,
+  `infra/docker/worker.Dockerfile`) run as non-root `USER node` with bounded V8 heaps
+  (`--max-old-space-size=384` / `224`) and lean PostgreSQL connection pools.

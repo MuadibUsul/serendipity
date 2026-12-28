@@ -11,20 +11,34 @@
 import { createDate } from "@serendipity/domain";
 import type { DateRecord, DateState, Party } from "@serendipity/domain";
 import {
+  DEFAULT_SAFETY_BADGE,
   INVITE_LIFECYCLE,
   decideAnswer,
   expireInvitations,
+  isChemistryArchetype,
+  isCuratedAuraId,
+  isSafeVenueCategory,
+  meetingFor,
   openInvitations,
 } from "@serendipity/invitations";
 import type {
   Answer,
   AnswerRefusal,
+  CuratedAuraId,
   InvitationRecord,
   InviteStatus,
 } from "@serendipity/invitations";
+import {
+  isSafeDateTimeWindow,
+  resolveCounterpartAuraFallback,
+  resolvePersonalAura,
+  timeZoneForRegion,
+} from "@serendipity/matching";
+import type { LatentVector8D } from "@serendipity/matching";
 
 import { inAuditedTransaction } from "./audit.js";
 import type { AuditedTransaction, TransactionPool } from "./audit.js";
+import { pgAgentMemoryRepository, resolveCounterpartLatentInDb } from "./memory.js";
 import type { Queryable } from "./queryable.js";
 
 /** States after the reveal: no longer an invitation. */
@@ -36,11 +50,22 @@ interface Row {
   status: DateState;
   machine_version: number;
   revision: number;
-  machine_context: Partial<DateRecord>;
+  machine_context: Partial<DateRecord> & {
+    match_reasons?: unknown;
+    chemistry_archetype?: unknown;
+    icebreaker_question?: unknown;
+    auras?: { A?: unknown; B?: unknown };
+    latent_vectors?: { A?: unknown; B?: unknown };
+    time_zone?: unknown;
+  } & Record<string, unknown>;
   start_at: Date | null;
   end_at: Date | null;
   venue_name: string | null;
   venue_address: string | null;
+  venue_category?: string | null;
+  venue_neighborhood?: string | null;
+  venue_safety_badge?: string | null;
+  venue_region?: string | null;
   invite_status: InviteStatus;
   expires_at: Date;
   responded_at: Date | null;
@@ -51,17 +76,24 @@ interface Row {
  * date facts. `$1` is the person. The other person's id appears only in the
  * WHERE clause and the CASE, never in the selected columns.
  */
-const SELECT_MINE = `
+function selectMine(forAnswer = false): string {
+  // A scheduled date has no invitation to answer. Only legacy mutations join and lock both rows.
+  return `
   SELECT d.id AS date_id,
          CASE WHEN d.user_a = $1 THEN 'A' ELSE 'B' END AS party,
          d.status, d.machine_version, d.revision, d.machine_context,
          d.start_at, d.end_at,
          v.name AS venue_name, v.address AS venue_address,
-         i.status AS invite_status, i.expires_at, i.responded_at
-  FROM app.date_invites i
-  JOIN app.dates d ON d.id = i.date_id AND (d.user_a = $1 OR d.user_b = $1)
+         v.category AS venue_category, v.neighborhood AS venue_neighborhood,
+         v.safety_badge AS venue_safety_badge, v.region AS venue_region,
+         coalesce(i.status, 'withdrawn') AS invite_status, coalesce(i.expires_at, d.start_at) AS expires_at, i.responded_at
+  FROM app.dates d
+  ${forAnswer ? "JOIN" : "LEFT JOIN"} app.date_invites i ON i.date_id = d.id AND i.user_id = $1
   LEFT JOIN app.venues v ON v.id = d.venue_id
-  WHERE i.user_id = $1`;
+  WHERE (d.user_a = $1 OR d.user_b = $1)
+    AND (i.date_id IS NOT NULL OR d.machine_context ? 'meeting_plan')`;
+}
+const SELECT_MINE = selectMine();
 
 function toDate(
   row: Pick<Row, "status" | "machine_version" | "revision" | "machine_context">,
@@ -82,7 +114,60 @@ function toDate(
 }
 
 function toRecord(row: Row): InvitationRecord {
+  const tz =
+    typeof row.machine_context.time_zone === "string"
+      ? row.machine_context.time_zone
+      : timeZoneForRegion(row.venue_region);
+  const rawReasons = row.machine_context.match_reasons;
+  const matchReasons = Array.isArray(rawReasons)
+    ? rawReasons.filter((item): item is string => typeof item === "string").slice(0, 3)
+    : [];
+  const chemistryArchetype = isChemistryArchetype(row.machine_context.chemistry_archetype)
+    ? row.machine_context.chemistry_archetype
+    : null;
+  const otherParty = row.party === "A" ? "B" : "A";
+  const rawAura = row.machine_context.auras?.[otherParty];
+  const rawLatent = row.machine_context.latent_vectors?.[otherParty];
+  let counterpartAura: CuratedAuraId;
+  if (isCuratedAuraId(rawAura)) {
+    counterpartAura = rawAura;
+  } else if (
+    Array.isArray(rawLatent) &&
+    rawLatent.length === 8 &&
+    rawLatent.every((n) => typeof n === "number" && Number.isFinite(n))
+  ) {
+    const vec = rawLatent as number[];
+    const latent8: LatentVector8D = [
+      vec[0] ?? 0,
+      vec[1] ?? 0,
+      vec[2] ?? 0,
+      vec[3] ?? 0,
+      vec[4] ?? 0,
+      vec[5] ?? 0,
+      vec[6] ?? 0,
+      vec[7] ?? 0,
+    ];
+    counterpartAura = resolvePersonalAura({ latentVector: latent8 });
+  } else {
+    counterpartAura = resolveCounterpartAuraFallback({
+      dateId: row.date_id,
+      chemistryArchetype,
+    });
+  }
+
   return {
+    ...(row.machine_context["meeting_plan"] === undefined
+      ? {}
+      : {
+          meeting:
+            meetingFor(
+              row.date_id,
+              row.status,
+              row.party,
+              row.machine_context["meeting_plan"],
+              row.machine_context["currency"] === "CNY",
+            ) ?? null,
+        }),
     dateId: row.date_id,
     party: row.party,
     date: toDate(row),
@@ -92,13 +177,30 @@ function toRecord(row: Row): InvitationRecord {
     venue:
       row.venue_name === null || row.venue_address === null
         ? null
-        : { name: row.venue_name, address: row.venue_address },
+        : {
+            name: row.venue_name,
+            address: row.venue_address,
+            category: isSafeVenueCategory(row.venue_category) ? row.venue_category : "public_cafe",
+            neighborhood: row.venue_neighborhood ?? null,
+            isPublicSpace: true,
+            safetyBadge: row.venue_safety_badge ?? DEFAULT_SAFETY_BADGE,
+          },
+    matchReasons,
+    chemistryArchetype,
+    icebreakerQuestion:
+      typeof row.machine_context.icebreaker_question === "string" &&
+      row.machine_context.icebreaker_question.trim().length > 0
+        ? row.machine_context.icebreaker_question.trim()
+        : null,
+    counterpartAura,
+    safeHoursVerified: isSafeDateTimeWindow(row.start_at, row.end_at, tz),
   };
 }
 
-/** The machine's per-person facts, as `dates.machine_context` stores them. */
-function contextOf(date: DateRecord): string {
+/** The machine's per-person facts merged over existing shared metadata in `dates.machine_context`. */
+function contextOf(date: DateRecord, extraContext: Readonly<Record<string, unknown>> = {}): string {
   return JSON.stringify({
+    ...extraContext,
     accepted: date.accepted,
     paymentsOpened: date.paymentsOpened,
     paid: date.paid,
@@ -109,12 +211,18 @@ function contextOf(date: DateRecord): string {
 }
 
 /** Writes `next` over the stored date, which must still be at `expected` (optimistic lock). */
-async function saveDate(db: Queryable, dateId: string, next: DateRecord, expected: number) {
+async function saveDate(
+  db: Queryable,
+  dateId: string,
+  next: DateRecord,
+  expected: number,
+  extraContext: Readonly<Record<string, unknown>> = {},
+) {
   const { rowCount } = await db.query(
     `UPDATE app.dates
        SET status = $2, revision = $3, machine_context = $4, updated_at = now()
      WHERE id = $1 AND revision = $5`,
-    [dateId, next.state, next.revision, contextOf(next), expected],
+    [dateId, next.state, next.revision, contextOf(next, extraContext), expected],
   );
   if (rowCount !== 1) throw new Error("invitations: the date changed underneath the transaction");
 }
@@ -168,7 +276,7 @@ export function pgInvitationRepository(pool: TransactionPool & Queryable): Invit
   return {
     async forUser(userId) {
       const { rows } = await pool.query<Row>(
-        `${SELECT_MINE} AND NOT (d.status = ANY($2)) ORDER BY i.created_at DESC LIMIT 50`,
+        `${SELECT_MINE} AND NOT (d.status = ANY($2)) ORDER BY d.created_at DESC LIMIT 50`,
         [userId, AFTER_REVEAL],
       );
       return rows.map(toRecord);
@@ -188,7 +296,7 @@ export function pgInvitationRepository(pool: TransactionPool & Queryable): Invit
           // date (the two people at once, or one person twice) run one after
           // the other, each seeing the other's result.
           const { rows } = await tx.db.query<Row>(
-            `${SELECT_MINE} AND d.id = $2 FOR UPDATE OF d, i`,
+            `${selectMine(true)} AND d.id = $2 FOR UPDATE OF d, i`,
             [userId, dateId],
           );
           const row = rows[0];
@@ -212,7 +320,7 @@ export function pgInvitationRepository(pool: TransactionPool & Queryable): Invit
           // The same table the database guard enforces (migration 0009): a bad
           // decision fails here, before anything is written.
           INVITE_LIFECYCLE.assertCan(record.invite.status, decision.inviteStatus);
-          await saveDate(tx.db, dateId, decision.date, record.date.revision);
+          await saveDate(tx.db, dateId, decision.date, record.date.revision, row.machine_context);
           await tx.db.query(
             `UPDATE app.date_invites SET status = $3, responded_at = $4
              WHERE date_id = $1 AND user_id = $2`,
@@ -232,6 +340,34 @@ export function pgInvitationRepository(pool: TransactionPool & Queryable): Invit
             dateId,
             { party: record.party, date_state: decision.date.state },
           );
+          // Weak Bayesian posterior nudge (eta = 0.10) on invitation accept/decline
+          {
+            const { rows: pairUsers } = await tx.db.query<{ user_a: string; user_b: string }>(
+              `SELECT user_a, user_b FROM app.dates WHERE id = $1`,
+              [dateId],
+            );
+            const pRow = pairUsers[0];
+            if (pRow !== undefined) {
+              const otherUserId = pRow.user_a === userId ? pRow.user_b : pRow.user_a;
+              const otherParty = record.party === "A" ? "B" : "A";
+              const cached = row.machine_context.latent_vectors?.[otherParty];
+              const counterpartLatent = await resolveCounterpartLatentInDb(
+                tx.db,
+                otherUserId,
+                cached,
+              );
+              await pgAgentMemoryRepository(tx.db).recordObservation({
+                userId,
+                now,
+                sourceRef: dateId,
+                observation: {
+                  kind: "invite_response",
+                  decision: answer,
+                  counterpartLatent,
+                },
+              });
+            }
+          }
           return {
             kind: "answered",
             changed: true,
@@ -262,7 +398,7 @@ export function pgInvitationRepository(pool: TransactionPool & Queryable): Invit
             await audit(tx, "date.invite.open_refused", null, dateId);
             return false;
           }
-          await saveDate(tx.db, dateId, next, current.revision);
+          await saveDate(tx.db, dateId, next, current.revision, row.machine_context);
           await tx.db.query(
             `INSERT INTO app.date_invites (date_id, user_id, expires_at)
              VALUES ($1, $2, $4), ($1, $3, $4)`,
@@ -305,7 +441,7 @@ export function pgInvitationRepository(pool: TransactionPool & Queryable): Invit
             await audit(tx, "date.invite.expiry_skipped", null, id);
             return false;
           }
-          await saveDate(tx.db, id, next, current.revision);
+          await saveDate(tx.db, id, next, current.revision, row?.machine_context ?? {});
           await tx.db.query(
             `UPDATE app.date_invites SET status = 'expired'
              WHERE date_id = $1 AND status = 'pending'`,

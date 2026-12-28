@@ -16,18 +16,30 @@
 /** How long after the date's end each person may answer. */
 export const FEEDBACK_WINDOW_HOURS = 72;
 
+export const ENERGY_AFTER_OPTIONS = ["energized", "calm", "drained"] as const;
+export type EnergyAfterDate = (typeof ENERGY_AFTER_OPTIONS)[number];
+
 export interface FeedbackAnswer {
   readonly feltSafe: boolean;
   /** 1 (not at all) to 5 (very). */
   readonly comfort: 1 | 2 | 3 | 4 | 5;
   readonly wantsToContinue: boolean;
+  readonly energyAfter?: EnergyAfterDate | undefined;
+  readonly feltUnexpectedSpark?: boolean | undefined;
 }
 
 export type ParsedFeedback =
   | { readonly ok: true; readonly answer: FeedbackAnswer }
   | { readonly ok: false; readonly problem: string };
 
-const KEYS = ["felt_safe", "comfort", "wants_to_continue"];
+const KEYS = [
+  "felt_safe",
+  "comfort",
+  "wants_to_continue",
+  "decision",
+  "energy_after",
+  "felt_unexpected_spark",
+];
 
 /** An answer from unknown JSON; no free text is accepted. */
 export function parseFeedback(raw: unknown): ParsedFeedback {
@@ -36,14 +48,58 @@ export function parseFeedback(raw: unknown): ParsedFeedback {
   const body = raw as Record<string, unknown>;
   const extra = Object.keys(body).filter((key) => !KEYS.includes(key));
   if (extra.length > 0) return refuse(`unknown fields: ${extra.sort().join(", ")}`);
-  const { felt_safe: feltSafe, comfort, wants_to_continue: wantsToContinue } = body;
+
+  const rawEnergy = body["energy_after"];
+  if (
+    rawEnergy !== undefined &&
+    rawEnergy !== "energized" &&
+    rawEnergy !== "calm" &&
+    rawEnergy !== "drained"
+  ) {
+    return refuse("energy_after must be energized, calm or drained");
+  }
+  const rawSpark = body["felt_unexpected_spark"];
+  if (rawSpark !== undefined && typeof rawSpark !== "boolean") {
+    return refuse("felt_unexpected_spark must be true or false");
+  }
+
+  const rawDecision = body["decision"];
+  if (rawDecision !== undefined && rawDecision !== "yes" && rawDecision !== "no") {
+    return refuse("decision must be yes or no");
+  }
+
+  const feltSafe =
+    rawDecision !== undefined && body["felt_safe"] === undefined ? true : body["felt_safe"];
   if (typeof feltSafe !== "boolean") return refuse("felt_safe must be true or false");
+
+  const defaultComfort: 1 | 2 | 3 | 4 | 5 =
+    rawEnergy === "energized" ? 5 : rawEnergy === "drained" ? 2 : rawDecision === "yes" ? 4 : 3;
+  const comfort =
+    rawDecision !== undefined && body["comfort"] === undefined ? defaultComfort : body["comfort"];
   if (comfort !== 1 && comfort !== 2 && comfort !== 3 && comfort !== 4 && comfort !== 5) {
     return refuse("comfort must be 1 to 5");
   }
-  if (typeof wantsToContinue !== "boolean")
+
+  const wantsToContinue =
+    body["wants_to_continue"] !== undefined
+      ? body["wants_to_continue"]
+      : rawDecision !== undefined
+        ? rawDecision === "yes"
+        : undefined;
+  if (typeof wantsToContinue !== "boolean") {
     return refuse("wants_to_continue must be true or false");
-  return { ok: true, answer: { feltSafe, comfort, wantsToContinue } };
+  }
+
+  return {
+    ok: true,
+    answer: {
+      feltSafe,
+      comfort,
+      wantsToContinue,
+      ...(rawEnergy === undefined ? {} : { energyAfter: rawEnergy }),
+      ...(rawSpark === undefined ? {} : { feltUnexpectedSpark: rawSpark }),
+    },
+  };
 }
 
 /** What one person's feedback looks like to them. */

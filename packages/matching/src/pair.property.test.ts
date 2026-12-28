@@ -151,19 +151,42 @@ function plain(candidate: Candidate): Plain {
 
 const toMinutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 
-/** Minute by minute: the longest run of minutes on one day in which both are free. */
+/** Minute by minute: the longest run of minutes on one day in [10:00, 21:30] in which both are free. */
 function sharedMinutes(a: RawWindow[], b: RawWindow[]): number {
   const free = (windows: RawWindow[], day: Weekday, minute: number) =>
+    minute >= 600 &&
+    minute < 1290 &&
     windows.some((w) => w.day === day && toMinutes(w.from) <= minute && minute < toMinutes(w.to));
   let best = 0;
   for (const day of WEEKDAYS) {
     let run = 0;
-    for (let minute = 0; minute < 1440; minute += 1) {
+    for (let minute = 600; minute < 1290; minute += 1) {
       run = free(a, day, minute) && free(b, day, minute) ? run + 1 : 0;
       best = Math.max(best, run);
     }
   }
   return best;
+}
+
+function hasSafeSharedSlot(a: RawWindow[], b: RawWindow[], length: number): boolean {
+  if (length <= 0 || length > 690) return false;
+  const free = (windows: RawWindow[], day: Weekday, minute: number) =>
+    minute >= 600 &&
+    minute < 1290 &&
+    windows.some((w) => w.day === day && toMinutes(w.from) <= minute && minute < toMinutes(w.to));
+  for (const day of WEEKDAYS) {
+    for (let start = 600; start <= Math.min(1200, 1290 - length); start += 1) {
+      let ok = true;
+      for (let minute = start; minute < start + length; minute += 1) {
+        if (!free(a, day, minute) || !free(b, day, minute)) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) return true;
+    }
+  }
+  return false;
 }
 
 const personOk = (p: Candidate) =>
@@ -200,7 +223,7 @@ function expected(a: Candidate, b: Candidate, context: PairContext): boolean {
     accepts(a, b) &&
     accepts(b, a) &&
     pa.region === pb.region &&
-    sharedMinutes(pa.windows, pb.windows) >= context.dateLengthMinutes &&
+    hasSafeSharedSlot(pa.windows, pb.windows, context.dateLengthMinutes) &&
     price !== null &&
     pa.budget.currency === price.currency &&
     pb.budget.currency === price.currency &&
@@ -215,10 +238,12 @@ const CONTEXT: PairContext = {
   cheapestPackagePerPerson: { currency: "CNY", minor: 8_800 },
 };
 
+type CoreRawRules = Omit<Required<RawRules>, "self.gender" | "seeking.genders">;
+
 interface Fit {
   a: Candidate;
   b: Candidate;
-  rules: Record<Side, Required<RawRules>>;
+  rules: Record<Side, CoreRawRules>;
 }
 
 const fitArb: fc.Arbitrary<Fit> = fc
@@ -234,7 +259,7 @@ const fitArb: fc.Arbitrary<Fit> = fc
     slackA: fc.tuple(fc.integer({ min: 0, max: 2 }), fc.integer({ min: 0, max: 8 })),
     slackB: fc.tuple(fc.integer({ min: 0, max: 2 }), fc.integer({ min: 0, max: 8 })),
     day: fc.constantFrom(...DAYS),
-    start: fc.integer({ min: 16, max: 36 }),
+    start: fc.integer({ min: 20, max: 36 }),
     extraA: fc.integer({ min: 0, max: 4 }),
     extraB: fc.integer({ min: 0, max: 4 }),
     otherWindowsA: fc.array(windowArb, { maxLength: 2 }),
@@ -250,7 +275,7 @@ const fitArb: fc.Arbitrary<Fit> = fc
     const shared = (extra: number): RawWindow => ({
       day: g.day,
       from: hhmm(g.start * 30),
-      to: hhmm((g.start + 3 + extra) * 30),
+      to: hhmm(Math.min(g.start + 3 + extra, 43) * 30),
     });
     const rulesFor = (
       goal: string,
@@ -261,7 +286,7 @@ const fitArb: fc.Arbitrary<Fit> = fc
       windows: RawWindow[],
       budget: number,
       dealbreakers: string[],
-    ): Required<RawRules> => ({
+    ): CoreRawRules => ({
       "self.city_region": g.region,
       "self.relationship_goal": goal,
       "self.availability": windows,
@@ -523,10 +548,61 @@ describe("decidePair properties", () => {
           rules.a["self.availability"] as RawWindow[],
           rules.b["self.availability"] as RawWindow[],
         );
-        expect(decidePair(a, b, { ...CONTEXT, dateLengthMinutes: shared }).pass).toBe(true);
+        if (
+          hasSafeSharedSlot(
+            rules.a["self.availability"] as RawWindow[],
+            rules.b["self.availability"] as RawWindow[],
+            shared,
+          )
+        ) {
+          expect(decidePair(a, b, { ...CONTEXT, dateLengthMinutes: shared }).pass).toBe(true);
+        }
         expect(decidePair(a, b, { ...CONTEXT, dateLengthMinutes: shared + 1 }).pass).toBe(false);
       }),
       RUNS,
+    );
+  });
+
+  it("strictly prohibits late-night and early-morning (21:30–10:00) matches even when both share midnight hours", () => {
+    const unsafeWindowArb: fc.Arbitrary<RawWindow> = fc.oneof(
+      fc
+        .tuple(
+          fc.constantFrom(...DAYS),
+          fc.integer({ min: 0, max: 540 }),
+          fc.integer({ min: 60, max: 240 }),
+        )
+        .map(([day, from, len]) => ({
+          day,
+          from: hhmm(from),
+          to: hhmm(Math.min(from + len, 600)),
+        })),
+      fc
+        .tuple(
+          fc.constantFrom(...DAYS),
+          fc.integer({ min: 1290, max: 1379 }),
+          fc.integer({ min: 60, max: 120 }),
+        )
+        .map(([day, from, len]) => ({
+          day,
+          from: hhmm(from),
+          to: hhmm(Math.min(from + len, 1439)),
+        })),
+    );
+    fc.assert(
+      fc.property(
+        fitArb,
+        fc.array(unsafeWindowArb, { minLength: 1, maxLength: 3 }),
+        (fit, unsafe) => {
+          const a = withRules(fit, "a", { "self.availability": unsafe });
+          const b = withRules(fit, "b", { "self.availability": unsafe });
+          const decision = decidePair(a, b, { ...CONTEXT, dateLengthMinutes: 60 });
+          expect(decision).toEqual({
+            pass: false,
+            refusals: [{ side: "pair", code: "no_shared_time" }],
+          });
+        },
+      ),
+      { numRuns: 200 },
     );
   });
 });

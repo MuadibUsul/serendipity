@@ -1,4 +1,5 @@
 export {
+  ENERGY_AFTER_OPTIONS,
   FEEDBACK_WINDOW_HOURS,
   deadlineOf,
   feedbackView,
@@ -7,6 +8,7 @@ export {
   submitRefusal,
 } from "./feedback.js";
 export type {
+  EnergyAfterDate,
   FeedbackAnswer,
   FeedbackState,
   FeedbackView,

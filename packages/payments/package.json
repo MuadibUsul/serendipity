@@ -1,0 +1,21 @@
+{
+  "name": "@serendipity/payments",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Payment orders, refunds, tiered cancellation policy and pluggable payment provider adapters (ARCH-001 §8.2).",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@serendipity/config": "0.0.0",
+    "@serendipity/domain": "0.0.0",
+    "@serendipity/redact": "0.0.0"
+  }
+}

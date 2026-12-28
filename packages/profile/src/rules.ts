@@ -279,6 +279,21 @@ export function missingRequired(facts: Facts): FactKey[] {
   );
 }
 
+/** A v1 placeholder can keep onboarding compatible, but must never reserve a real time. */
+export function missingForScheduling(facts: Facts): FactKey[] {
+  const required: FactKey[] = [
+    "self.city_region",
+    "self.availability",
+    "self.birth_year",
+    "self.gender",
+    "seeking.genders",
+  ];
+  return required.filter((key) => {
+    const fact = facts.get(key);
+    return fact?.provenance !== "confirmed" || fact.certainty === "low";
+  });
+}
+
 export interface HardRule {
   readonly key: FactKey;
   readonly value: FactValue;

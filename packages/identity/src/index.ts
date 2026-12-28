@@ -7,6 +7,8 @@ export type {
 } from "./eligibility.js";
 export { FAKE_PROVIDER, createFakeIdentityProvider } from "./fake.js";
 export type { FakeIdentityProvider, FakeOutcome } from "./fake.js";
+export { createHttpIdentityProvider } from "./http-provider.js";
+export type { HttpIdentityOptions } from "./http-provider.js";
 export {
   CALLBACK_TOLERANCE_SECONDS,
   CallbackRejected,

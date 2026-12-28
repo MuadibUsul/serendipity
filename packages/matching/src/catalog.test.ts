@@ -91,4 +91,37 @@ describe("the profile catalog and this filter", () => {
     };
     expect(decidePair(person("ana"), person("bo"), context)).toEqual({ pass: true });
   });
+
+  it("enforces bilateral self.gender and seeking.genders hard rules when confirmed", () => {
+    const womanSeekingMan = snapshotOf(
+      confirmed({ ...VALUES, "self.gender": "woman", "seeking.genders": ["man"] }),
+    );
+    const manSeekingWoman = snapshotOf(
+      confirmed({ ...VALUES, "self.gender": "man", "seeking.genders": ["woman"] }),
+    );
+    const manSeekingMan = snapshotOf(
+      confirmed({ ...VALUES, "self.gender": "man", "seeking.genders": ["man"] }),
+    );
+    const mk = (id: string, snap: unknown): Candidate => ({
+      id,
+      accountStatus: "active",
+      identityEligible: true,
+      age: 30,
+      profileSnapshot: snap,
+      confirmedSelfTags: ["hiking"],
+      hasActiveDate: false,
+      blockedIds: [],
+    });
+    const context = {
+      dateLengthMinutes: 60,
+      cheapestPackagePerPerson: { currency: "CNY", minor: 8_800 },
+    };
+    expect(decidePair(mk("ana", womanSeekingMan), mk("bo", manSeekingWoman), context)).toEqual({
+      pass: true,
+    });
+    expect(decidePair(mk("ana", womanSeekingMan), mk("cy", manSeekingMan), context)).toEqual({
+      pass: false,
+      refusals: [{ side: "b", code: "gender_not_accepted" }],
+    });
+  });
 });

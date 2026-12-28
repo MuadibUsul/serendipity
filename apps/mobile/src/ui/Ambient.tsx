@@ -4,7 +4,7 @@ import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
 import { useMaterials, usePalette } from "./theme";
 
 /** Where the light sits on each kind of page (from the 剧集版 drafts, 390 × 844). */
-export type AmbientLayout = "default" | "signIn" | "ai" | "invite";
+export type AmbientLayout = "default" | "signIn" | "ai" | "invite" | "connections" | "me";
 
 type Glow = "glowBlush" | "glowMint" | "glowPeach" | "glowPowder" | "glowLavender";
 
@@ -36,11 +36,20 @@ const LAYOUTS: Readonly<Record<AmbientLayout, readonly Field[]>> = {
     { glow: "glowPeach", cx: 390, cy: 634, r: 150, reach: 0.66 },
   ],
   invite: [
-    { glow: "glowBlush", cx: 195, cy: 310, r: 280, reach: 0.62 },
-    { glow: "glowPeach", cx: 360, cy: 50, r: 180, reach: 0.66 },
-    { glow: "glowLavender", cx: 10, cy: 50, r: 170, reach: 0.66 },
-    { glow: "glowPowder", cx: 40, cy: 774, r: 200, reach: 0.66 },
-    { glow: "glowMint", cx: 350, cy: 784, r: 180, reach: 0.66 },
+    { glow: "glowBlush", cx: 226, cy: 430, r: 270, reach: 0.64 },
+    { glow: "glowLavender", cx: 20, cy: 120, r: 190, reach: 0.66 },
+    { glow: "glowPeach", cx: 370, cy: 120, r: 190, reach: 0.66 },
+    { glow: "glowPowder", cx: 10, cy: 760, r: 200, reach: 0.66 },
+  ],
+  connections: [
+    { glow: "glowLavender", cx: 218, cy: 430, r: 290, reach: 0.66 },
+    { glow: "glowBlush", cx: 50, cy: 110, r: 210, reach: 0.66 },
+    { glow: "glowMint", cx: 378, cy: 675, r: 210, reach: 0.66 },
+  ],
+  me: [
+    { glow: "glowBlush", cx: 370, cy: 100, r: 240, reach: 0.66 },
+    { glow: "glowMint", cx: 20, cy: 520, r: 210, reach: 0.66 },
+    { glow: "glowLavender", cx: 390, cy: 725, r: 190, reach: 0.66 },
   ],
 };
 

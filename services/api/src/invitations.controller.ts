@@ -1,13 +1,20 @@
 import { Controller, Get, Header, HttpCode, Inject, Param, Post, Req } from "@nestjs/common";
 import type { AnswerOutcome, InvitationRepository } from "@serendipity/db";
 import { invitationView } from "@serendipity/invitations";
-import type { Answer, AnswerRefusal, InvitationView } from "@serendipity/invitations";
+import type {
+  Answer,
+  AnswerRefusal,
+  InvitationRecord,
+  InvitationView,
+} from "@serendipity/invitations";
+import { resolveCounterpartAuraFallback } from "@serendipity/matching";
 import type { FastifyRequest } from "fastify";
 
 import type { Callers } from "./callers.js";
 import { isUuid } from "./callers.js";
 import { ApiError } from "./errors.js";
-import { CALLERS, CLOCK, INVITATIONS } from "./tokens.js";
+import type { Metrics } from "./metrics.js";
+import { CALLERS, CLOCK, INVITATIONS, METRICS } from "./tokens.js";
 import { traceOf } from "./tracing.js";
 
 /** How a refused answer is told to the client: the reason is the person's own business. */
@@ -29,12 +36,27 @@ export class InvitationsController {
     @Inject(INVITATIONS) private readonly invitations: InvitationRepository,
     @Inject(CALLERS) private readonly callers: Callers,
     @Inject(CLOCK) private readonly clock: () => Date,
+    @Inject(METRICS) private readonly metrics: Metrics,
   ) {}
 
   private async caller(request: FastifyRequest): Promise<string> {
     const caller = await this.callers.callerOf(request.headers);
     if (caller === null) throw new ApiError("unauthenticated");
     return caller;
+  }
+
+  private toEnrichedView(record: InvitationRecord, now: Date): InvitationView {
+    const view = invitationView(record, now);
+    const active =
+      view.status === "awaiting_you" || view.status === "accepted" || view.status === "confirmed";
+    if (!active || view.counterpart_aura !== null) return view;
+    return {
+      ...view,
+      counterpart_aura: resolveCounterpartAuraFallback({
+        dateId: record.dateId,
+        chemistryArchetype: record.chemistryArchetype,
+      }),
+    };
   }
 
   /** The caller's invitations up to the reveal, newest first. */
@@ -44,7 +66,7 @@ export class InvitationsController {
     const caller = await this.caller(request);
     const now = this.clock();
     const records = await this.invitations.forUser(caller);
-    return { invitations: records.map((record) => invitationView(record, now)) };
+    return { invitations: records.map((record) => this.toEnrichedView(record, now)) };
   }
 
   @Get(":id")
@@ -53,7 +75,7 @@ export class InvitationsController {
     const caller = await this.caller(request);
     const record = isUuid(id) ? await this.invitations.forUserDate(caller, id) : null;
     if (record === null) throw new ApiError("not_found");
-    return invitationView(record, this.clock());
+    return this.toEnrichedView(record, this.clock());
   }
 
   @Post(":id/accept")
@@ -84,7 +106,10 @@ export class InvitationsController {
     });
     switch (outcome.kind) {
       case "answered":
-        return invitationView(outcome.record, now);
+        if (outcome.changed) {
+          this.metrics.observeInvitationEvent(answer === "accept" ? "accepted" : "declined");
+        }
+        return this.toEnrichedView(outcome.record, now);
       case "refused":
         throw REFUSALS[outcome.refusal]();
       case "not_found":
