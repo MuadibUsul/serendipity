@@ -1,5 +1,17 @@
-import { Body, Controller, Get, Header, HttpCode, Inject, Param, Post, Req } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  HttpCode,
+  Inject,
+  Optional,
+  Param,
+  Post,
+  Req,
+} from "@nestjs/common";
 import type { FeedbackRepository } from "@serendipity/db";
+import type { ProductTelemetryRepository } from "@serendipity/db/telemetry";
 import { parseFeedback } from "@serendipity/feedback";
 import type { FeedbackView, SubmitRefusal } from "@serendipity/feedback";
 import type { FastifyRequest } from "fastify";
@@ -7,7 +19,8 @@ import type { FastifyRequest } from "fastify";
 import type { Callers } from "./callers.js";
 import { isUuid } from "./callers.js";
 import { ApiError } from "./errors.js";
-import { CALLERS, CLOCK, FEEDBACK } from "./tokens.js";
+import type { Metrics } from "./metrics.js";
+import { CALLERS, CLOCK, FEEDBACK, METRICS, TELEMETRY } from "./tokens.js";
 import { traceOf } from "./tracing.js";
 
 const REFUSED: Readonly<Record<SubmitRefusal, () => ApiError>> = {
@@ -27,6 +40,8 @@ export class FeedbackController {
     @Inject(FEEDBACK) private readonly feedback: FeedbackRepository,
     @Inject(CALLERS) private readonly callers: Callers,
     @Inject(CLOCK) private readonly clock: () => Date,
+    @Optional() @Inject(METRICS) private readonly metrics?: Metrics,
+    @Optional() @Inject(TELEMETRY) private readonly telemetry?: ProductTelemetryRepository,
   ) {}
 
   private async caller(request: FastifyRequest): Promise<string> {
@@ -62,10 +77,20 @@ export class FeedbackController {
       );
     }
     const trace = traceOf(request);
-    const outcome = await this.feedback.submit(caller, id, parsed.answer, this.clock(), {
+    const now = this.clock();
+    const outcome = await this.feedback.submit(caller, id, parsed.answer, now, {
       ...(trace === undefined ? {} : { traceId: trace.traceId }),
     });
-    if (outcome.kind === "answered") return outcome.view;
+    if (outcome.kind === "answered") {
+      if (outcome.view.status === "mutual") {
+        this.metrics?.observeOnboardingEvent("mutual_connection_unlocked");
+        void this.telemetry?.record(
+          { eventName: "mutual_connection_unlocked", userId: caller },
+          now,
+        );
+      }
+      return outcome.view;
+    }
     if (outcome.kind === "refused") throw REFUSED[outcome.refusal]();
     throw new ApiError("not_found");
   }

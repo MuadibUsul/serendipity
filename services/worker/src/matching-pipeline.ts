@@ -5,6 +5,7 @@ import { CONSENT_POLICY_VERSION } from "@serendipity/consent";
 import { inAuditedTransaction } from "@serendipity/db/audit";
 import type { TransactionPool } from "@serendipity/db/audit";
 import type { PushNotifier } from "@serendipity/db/push";
+import type { ProductTelemetryRepository } from "@serendipity/db/telemetry";
 import { createDate, transition } from "@serendipity/domain";
 import type { Actor, DateRecord } from "@serendipity/domain";
 import {
@@ -138,6 +139,7 @@ export interface MatchingCycleOptions {
   readonly dateLengthMinutes?: number;
   readonly minimumScoreFloor?: number;
   readonly pushNotifier?: PushNotifier | undefined;
+  readonly telemetry?: ProductTelemetryRepository | undefined;
 }
 
 export interface MatchingCycleResult {
@@ -1067,6 +1069,16 @@ export async function runMatchingCycle(
       await options.pushNotifier.notifyUsers(
         [item.a.candidate.id, item.b.candidate.id],
         options.paidBooking === true ? "invitation" : "date_confirmed",
+      );
+    }
+    if (options.telemetry !== undefined) {
+      await options.telemetry.record(
+        {
+          eventName: "date_arranged",
+          region: selectedVenue.region,
+          spyDomain: uniqueMeetingPlan.domain ?? null,
+        },
+        now,
       );
     }
     busyUsers.add(item.a.candidate.id);

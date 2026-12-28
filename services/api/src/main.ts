@@ -47,6 +47,7 @@ import type { PushNotifier } from "@serendipity/db/push";
 import { pgRelationshipRepository } from "@serendipity/db/relationships";
 import { pgRevealRepository } from "@serendipity/db/reveal";
 import { pgSafetyRepository } from "@serendipity/db/safety";
+import { pgProductTelemetryRepository } from "@serendipity/db/telemetry";
 import {
   createFakeIdentityProvider,
   createHttpIdentityProvider,
@@ -322,6 +323,11 @@ async function main(): Promise<void> {
   const privacy = buildPrivacyService(pool);
   const metricsRef: { current: Metrics | null } = { current: null };
   const push = buildPushNotifier(settings, pool, logger, withMessages, () => metricsRef.current);
+  const telemetry = pgProductTelemetryRepository(pool, {
+    onError: (error) => {
+      logger.warn({ err: safeError(error, withMessages) }, "product telemetry write failed");
+    },
+  });
 
   const api = await createApi({
     env: config.env,
@@ -329,6 +335,7 @@ async function main(): Promise<void> {
     readiness,
     auth,
     push,
+    telemetry,
     corsOrigins,
     rateLimit: { max: settings.rateLimitMax, windowMs: settings.rateLimitWindowMs },
     bodyLimit: settings.bodyLimitBytes,

@@ -11,6 +11,7 @@ import {
   isExpoPushEndpoint,
   pgPushTokenLookup,
 } from "@serendipity/db/push";
+import { pgProductTelemetryRepository } from "@serendipity/db/telemetry";
 import { redactFields, redactText } from "@serendipity/redact";
 import pg from "pg";
 import { pino } from "pino";
@@ -201,6 +202,14 @@ function main(): void {
         paidBooking: config.features.paidBooking,
         a2aNegotiationEnabled: config.features.a2aNegotiation,
         pushNotifier,
+        telemetry: pgProductTelemetryRepository(pool, {
+          onError: (error) => {
+            logger.warn(
+              { err: safeWorkerError(error, withMessages) },
+              "worker product telemetry write failed",
+            );
+          },
+        }),
       },
       cleanupDeletions,
       onTick: (summary) => {

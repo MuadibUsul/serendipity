@@ -1,12 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
-  <defs>
-    <radialGradient id="g" cx="32%" cy="23%" r="78%">
-      <stop stop-color="#ffffff" />
-      <stop offset=".28" stop-color="#ffd9e1" />
-      <stop offset=".67" stop-color="#ff9bae" />
-      <stop offset="1" stop-color="#fb5975" />
-    </radialGradient>
-  </defs>
-  <rect width="96" height="96" rx="26" fill="#fff7f8" />
-  <circle cx="48" cy="48" r="30" fill="url(#g)" />
+  <rect width="96" height="96" rx="22" fill="#faf8f5"/>
+  <line x1="28" y1="22" x2="68" y2="22" stroke="#18181b" stroke-opacity="0.2" stroke-width="1.2"/>
+  <line x1="28" y1="74" x2="68" y2="74" stroke="#18181b" stroke-opacity="0.2" stroke-width="1.2"/>
+  <text x="43" y="64" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="56" fill="#17171a">s</text>
+  <polygon points="65,57 70,62 65,67 60,62" fill="#c45d3e"/>
 </svg>

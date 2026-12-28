@@ -1,6 +1,8 @@
 import type { Environment } from "@serendipity/config";
 import { PUSH_KINDS, PUSH_OUTCOMES } from "@serendipity/db/push";
 import type { PushNotificationKind, PushOutcome } from "@serendipity/db/push";
+import { PRODUCT_EVENT_NAMES } from "@serendipity/db/telemetry";
+import type { ProductEventName } from "@serendipity/db/telemetry";
 import { Counter, Gauge, Histogram, Registry, collectDefaultMetrics } from "prom-client";
 
 /**
@@ -36,8 +38,18 @@ export const SAFETY_METRIC_EVENTS = [
 ] as const;
 export type SafetyMetricEvent = (typeof SAFETY_METRIC_EVENTS)[number];
 
-export const ADMIN_METRIC_ACTIONS = ["report_resolve", "force_majeure", "denied"] as const;
+export const ADMIN_METRIC_ACTIONS = [
+  "report_resolve",
+  "force_majeure",
+  "user_status_change",
+  "venue_create",
+  "venue_status_change",
+  "denied",
+] as const;
 export type AdminMetricAction = (typeof ADMIN_METRIC_ACTIONS)[number];
+
+export const ONBOARDING_METRIC_EVENTS = PRODUCT_EVENT_NAMES;
+export type OnboardingMetricEvent = ProductEventName;
 
 export interface ObservedRequest {
   readonly method: string;
@@ -59,6 +71,7 @@ export interface Metrics {
   observePaymentWebhook(outcome: PaymentWebhookMetricOutcome): void;
   observeSafetyEvent(event: SafetyMetricEvent): void;
   observeAdminAction(action: AdminMetricAction): void;
+  observeOnboardingEvent(event: OnboardingMetricEvent): void;
   observePushNotification(kind: PushNotificationKind, outcome: PushOutcome, count?: number): void;
 }
 
@@ -147,6 +160,14 @@ export function createMetrics(env: Environment, isReady: () => Promise<boolean>)
   });
   for (const action of ADMIN_METRIC_ACTIONS) adminActions.inc({ action }, 0);
 
+  const onboardingEvents = new Counter({
+    name: "serendipity_onboarding_events_total",
+    help: "First-party product funnel and date lifecycle events by event name.",
+    labelNames: ["event"] as const,
+    registers: [registry],
+  });
+  for (const event of ONBOARDING_METRIC_EVENTS) onboardingEvents.inc({ event }, 0);
+
   const pushNotifications = new Counter({
     name: "serendipity_push_notifications_total",
     help: "Privacy-safe push notification dispatches by lifecycle kind and outcome.",
@@ -188,6 +209,9 @@ export function createMetrics(env: Environment, isReady: () => Promise<boolean>)
     },
     observeAdminAction(action) {
       adminActions.inc({ action });
+    },
+    observeOnboardingEvent(event) {
+      onboardingEvents.inc({ event });
     },
     observePushNotification(kind, outcome, count = 1) {
       if (count > 0) pushNotifications.inc({ kind, outcome }, count);

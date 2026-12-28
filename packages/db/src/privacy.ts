@@ -322,6 +322,7 @@ async function finalizeDeletion(pool: pg.Pool, userId: string): Promise<Deletion
       `DELETE FROM app.agent_onboarding_codes WHERE initiator_user_id = $1 OR completed_user_id = $1`,
       [userId],
     );
+    await db.query(`UPDATE app.product_events SET user_id = NULL WHERE user_id = $1`, [userId]);
     await db.query(
       `DELETE FROM app.interview_turns WHERE session_id IN
        (SELECT id FROM app.interview_sessions WHERE user_id = $1)`,

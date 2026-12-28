@@ -5,11 +5,13 @@ import {
   Header,
   HttpCode,
   Inject,
+  Optional,
   Param,
   Post,
   Query,
   Req,
 } from "@nestjs/common";
+import type { ProductTelemetryRepository } from "@serendipity/db/telemetry";
 import type { FastifyRequest } from "fastify";
 
 import {
@@ -21,7 +23,8 @@ import type { AgentOnboardingService } from "./agent-onboarding.js";
 import { isPlainObject, ownField } from "./body.js";
 import type { Callers } from "./callers.js";
 import { ApiError } from "./errors.js";
-import { AGENT_ONBOARDING, CALLERS } from "./tokens.js";
+import type { Metrics } from "./metrics.js";
+import { AGENT_ONBOARDING, CALLERS, CLOCK, METRICS, TELEMETRY } from "./tokens.js";
 import { traceOf } from "./tracing.js";
 
 const SAFE_HOST_RE = /^[A-Za-z0-9.:[\]-]{1,128}$/;
@@ -50,13 +53,41 @@ export class AgentController {
   constructor(
     @Inject(AGENT_ONBOARDING) private readonly onboarding: AgentOnboardingService,
     @Inject(CALLERS) private readonly callers: Callers,
+    @Optional() @Inject(METRICS) private readonly metrics?: Metrics,
+    @Optional() @Inject(TELEMETRY) private readonly telemetry?: ProductTelemetryRepository,
+    @Optional() @Inject(CLOCK) private readonly clock?: () => Date,
   ) {}
+
+  private recordEvent(
+    eventName: Parameters<Metrics["observeOnboardingEvent"]>[0],
+    extra: {
+      readonly userId?: string | null;
+      readonly region?: string | null;
+      readonly channel?: string | null;
+      readonly auraId?: string | null;
+    } = {},
+  ): void {
+    this.metrics?.observeOnboardingEvent(eventName);
+    void this.telemetry?.record(
+      {
+        eventName,
+        userId: extra.userId,
+        region: extra.region,
+        channel: extra.channel,
+        auraId: extra.auraId,
+      },
+      this.clock?.() ?? new Date(),
+    );
+  }
 
   @Get("skill.md")
   @Header("content-type", "text/markdown; charset=utf-8")
   @Header("cache-control", "no-store")
   skill(@Req() request: FastifyRequest, @Query("pair_code") rawPairCode?: string): string {
     const pairCode = rawPairCode === undefined ? null : normalizeShortCode(rawPairCode);
+    this.recordEvent("skill_md_fetched", {
+      channel: "skill_md",
+    });
     return buildAgentSkillMarkdown({
       origin: resolvePublicOrigin(request),
       pairCode,
@@ -86,7 +117,7 @@ export class AgentController {
       throw new ApiError("invalid_request", "phone must be a string when provided.");
     }
 
-    return this.onboarding.registerHeadless({
+    const result = await this.onboarding.registerHeadless({
       agentName: normalizeAgentName(ownField(body, "agent_name")),
       rawPhone,
       rawProfile,
@@ -95,16 +126,28 @@ export class AgentController {
       grantDietaryConsent: ownField(body, "grant_dietary_consent") === true,
       traceId: traceOf(request)?.traceId,
     });
+    this.recordEvent("agent_registered", {
+      userId: result.user_id,
+      region: result.region,
+      channel: "agent_register",
+      auraId: result.personal_aura,
+    });
+    return result;
   }
 
   @Post("claim")
   @HttpCode(200)
   @Header("cache-control", "no-store")
-  claim(@Body() body: unknown) {
+  async claim(@Body() body: unknown) {
     if (!isPlainObject(body)) {
       throw new ApiError("invalid_request", "Send claim_code.");
     }
-    return this.onboarding.claimSession(ownField(body, "claim_code"));
+    const session = await this.onboarding.claimSession(ownField(body, "claim_code"));
+    this.recordEvent("claim_redeemed", {
+      userId: session.user_id,
+      channel: "claim_code",
+    });
+    return session;
   }
 
   @Post("pair/start")
@@ -112,10 +155,15 @@ export class AgentController {
   @Header("cache-control", "no-store")
   async startPair(@Req() request: FastifyRequest) {
     const caller = await this.callers.callerOf(request.headers);
-    return this.onboarding.startPairing({
+    const started = await this.onboarding.startPairing({
       initiatorUserId: caller,
       origin: resolvePublicOrigin(request),
     });
+    this.recordEvent("pair_code_created", {
+      userId: caller,
+      channel: "pair_start",
+    });
+    return started;
   }
 
   @Get("pair/:code/requirements")
@@ -150,7 +198,7 @@ export class AgentController {
       throw new ApiError("invalid_request", "profile text must not exceed 16,000 characters.");
     }
 
-    return this.onboarding.completePairing({
+    const completed = await this.onboarding.completePairing({
       rawCode: code,
       agentName: normalizeAgentName(ownField(record, "agent_name")),
       rawProfile,
@@ -159,6 +207,13 @@ export class AgentController {
       grantDietaryConsent: ownField(record, "grant_dietary_consent") === true,
       traceId: traceOf(request)?.traceId,
     });
+    this.recordEvent("pair_completed", {
+      userId: completed.user_id,
+      region: completed.region,
+      channel: "agent_pair",
+      auraId: completed.personal_aura,
+    });
+    return completed;
   }
 
   @Get("status")

@@ -117,6 +117,7 @@ describe("schema contents", () => {
         "payment_webhook_events",
         "post_date_feedback",
         "preference_posteriors",
+        "product_events",
         "profile_facts",
         "profile_versions",
         "push_tokens",

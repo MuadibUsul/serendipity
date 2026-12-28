@@ -33,6 +33,83 @@
     });
   }
 
+  // One-click copy for the 1-line personal AI onboarding command
+  const copyBtn = document.getElementById("copy-skill-btn");
+  const cmdEl = document.getElementById("agent-skill-cmd");
+  if (copyBtn && cmdEl) {
+    copyBtn.addEventListener("click", () => {
+      const text = (cmdEl.textContent || "").trim();
+      if (!text || !navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
+        return;
+      }
+      navigator.clipboard
+        .writeText(text)
+        .then(() => {
+          copyBtn.textContent = "Copied";
+          window.setTimeout(() => {
+            copyBtn.textContent = "Copy line";
+          }, 2200);
+        })
+        .catch(() => undefined);
+    });
+  }
+
+  // Interactive 3-Stage One Living Card tabs (CSP-clean class switching, zero inline styles)
+  const stageTabs = [...document.querySelectorAll("[data-stage-target]")];
+  const stagePanels = [...document.querySelectorAll("[data-stage-panel]")];
+  if (stageTabs.length > 0 && stagePanels.length > 0) {
+    const activateStage = (stageId) => {
+      for (const tab of stageTabs) {
+        const active = tab.getAttribute("data-stage-target") === stageId;
+        tab.classList.toggle("is-active", active);
+        tab.setAttribute("aria-selected", String(active));
+      }
+      for (const panel of stagePanels) {
+        const active = panel.getAttribute("data-stage-panel") === stageId;
+        panel.classList.toggle("is-active", active);
+      }
+    };
+    for (const tab of stageTabs) {
+      tab.addEventListener("click", () => {
+        const target = tab.getAttribute("data-stage-target");
+        if (target) activateStage(target);
+      });
+    }
+  }
+
+  // Interactive 8 Personal Aura preview selector (CSP-clean class switching, zero inline styles)
+  const AURA_CLASS_IDS = [
+    "coastal_mist",
+    "alpine_sage",
+    "warm_linen",
+    "dusk_iris",
+    "fjord_teal",
+    "terracotta_clay",
+    "rose_quartz",
+    "moonlit_graphite",
+  ];
+  const auraButtons = [...document.querySelectorAll("[data-aura-select]")];
+  const phoneScreen = document.getElementById("preview-phone-screen");
+  const auraLabel = document.getElementById("preview-aura-label");
+  if (auraButtons.length > 0 && phoneScreen) {
+    for (const btn of auraButtons) {
+      btn.addEventListener("click", () => {
+        const auraId = btn.getAttribute("data-aura-select");
+        const title = btn.getAttribute("data-aura-title");
+        if (!auraId || !AURA_CLASS_IDS.includes(auraId)) return;
+        for (const item of auraButtons) {
+          item.classList.toggle("is-selected", item === btn);
+        }
+        for (const id of AURA_CLASS_IDS) {
+          phoneScreen.classList.toggle(`aura--${id}`, id === auraId);
+        }
+        if (auraLabel && title) {
+          auraLabel.textContent = title;
+        }
+      });
+    }
+  }
+
   const ALLOWED_STORE_HOSTS = new Set([
     "apps.apple.com",
     "testflight.apple.com",
@@ -98,7 +175,7 @@
     storeNote.textContent =
       activeStores === 2
         ? "Official store links. Availability depends on your region and 18+ eligibility."
-        : "Store availability is rolling out in the San Francisco Bay Area. The other platform will follow shortly.";
+        : "Store availability is rolling out across Silicon Valley and San Francisco. The other platform will follow shortly.";
   }
 
   const year = document.getElementById("copyright-year");

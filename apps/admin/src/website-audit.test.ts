@@ -43,7 +43,8 @@ describe("website/ production readiness & CSP/SEO/RFC standards compliance", () 
     const manifest = JSON.parse(manifestRaw) as Record<string, unknown>;
     expect(manifest["name"]).toBeTruthy();
     expect(manifest["short_name"]).toBe("Serendip");
-    expect(manifest["theme_color"]).toBe("#fff7f8");
+    expect(manifest["theme_color"]).toBe("#faf8f5");
+    expect(manifest["background_color"]).toBe("#faf8f5");
 
     const securityTxt = readFileSync(resolve(WEBSITE_DIR, ".well-known/security.txt"), "utf8");
     expect(securityTxt).toContain("Contact: mailto:security@meetserendip.com");
@@ -52,17 +53,38 @@ describe("website/ production readiness & CSP/SEO/RFC standards compliance", () 
 
     const css = readFileSync(resolve(WEBSITE_DIR, "styles.css"), "utf8");
     expect(css).toContain("@media print");
-    expect(css).toContain("@media(prefers-reduced-motion:reduce)");
+    expect(css).toContain("@media (prefers-reduced-motion: reduce)");
+    expect(css.toLowerCase()).not.toContain("#fff7f8");
+    expect(css.toLowerCase()).not.toContain("voice-orb");
 
     const indexHtml = readFileSync(resolve(WEBSITE_DIR, "index.html"), "utf8");
+    expect(indexHtml).toContain("Let your AI introduce you.");
+    expect(indexHtml).toContain("It already knows you.");
     expect(indexHtml).toContain("One Living Card");
     expect(indexHtml).toContain("10:00–21:30");
     expect(indexHtml).toContain("3-round");
+    expect(indexHtml).toContain("Books Inc. Palo Alto");
+    expect(indexHtml).toContain("Do androids dream of electric sheep?");
+    expect(indexHtml).toContain("Only on rainy nights in Palo Alto.");
+    for (const aura of [
+      "Coastal Mist",
+      "Alpine Sage",
+      "Warm Linen",
+      "Dusk Iris",
+      "Fjord Teal",
+      "Terracotta Clay",
+      "Rose Quartz",
+      "Moonlit Graphite",
+    ]) {
+      expect(indexHtml).toContain(aura);
+    }
     expect(indexHtml).toContain("./delete-account.html");
+    expect(indexHtml.toLowerCase()).not.toContain("voice-orb");
 
     const privacyHtml = readFileSync(resolve(WEBSITE_DIR, "privacy.html"), "utf8");
     expect(privacyHtml).toContain("ChatGPT / Claude");
     expect(privacyHtml).toContain("Sovereignty");
+    expect(privacyHtml).toContain("RECORD_AUDIO");
     expect(privacyHtml).toContain("agent_memories");
     expect(privacyHtml).toContain("preference_posteriors");
     expect(privacyHtml).toContain("./delete-account.html");
@@ -88,6 +110,10 @@ describe("website/ production readiness & CSP/SEO/RFC standards compliance", () 
       const doc = new DOMParser().parseFromString(html, "text/html");
 
       expect(doc.querySelector("title")?.textContent.trim()).toBeTruthy();
+      expect(doc.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
+        "#faf8f5",
+      );
+      expect(html.toLowerCase()).not.toContain("#fff7f8");
       expect(doc.querySelector('meta[name="description"]')?.getAttribute("content")).toBeTruthy();
       expect(doc.querySelector('meta[property="og:title"]')?.getAttribute("content")).toBeTruthy();
       expect(

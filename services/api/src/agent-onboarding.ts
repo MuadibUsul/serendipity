@@ -762,6 +762,7 @@ export class AgentOnboardingService {
     readonly subtextCount: number;
     readonly soulMirrorInsight: string | null;
     readonly personalAura: CuratedAuraId;
+    readonly region: string | null;
   }> {
     const { userId, now } = input;
 
@@ -964,6 +965,7 @@ export class AgentOnboardingService {
       aestheticHint: validAestheticAura ?? storedAuraHint,
     });
 
+    const regionFact = approved.facts.get("self.city_region")?.value;
     return {
       schedulingMissing: missingForScheduling(approved.facts),
       approvedVersion: approved.version,
@@ -971,6 +973,7 @@ export class AgentOnboardingService {
       subtextCount: parsed.subtextInsights.length,
       soulMirrorInsight: posterior.divergenceInsight,
       personalAura,
+      region: typeof regionFact === "string" ? regionFact : null,
     };
   }
 
@@ -1033,6 +1036,7 @@ export class AgentOnboardingService {
       approved_version: activated.approvedVersion,
       confirmed_keys: activated.confirmedKeys,
       personal_aura: activated.personalAura,
+      region: activated.region,
     };
   }
 
@@ -1155,6 +1159,7 @@ export class AgentOnboardingService {
       scheduling_missing: activated.schedulingMissing,
       confirmed_keys: activated.confirmedKeys,
       personal_aura: activated.personalAura,
+      region: activated.region,
     };
   }
 

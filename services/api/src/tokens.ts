@@ -33,3 +33,4 @@ export const ADMIN_CALLERS = Symbol("AdminCallers");
 export const PUSH_NOTIFIER = Symbol("PushNotifier");
 export const AGENT_MEMORY = Symbol("AgentMemory");
 export const AGENT_ONBOARDING = Symbol("AgentOnboarding");
+export const TELEMETRY = Symbol("Telemetry");

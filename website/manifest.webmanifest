@@ -1,12 +1,12 @@
 {
-  "name": "Serendip — Meet first. Discover the rest.",
+  "name": "Serendip — Let your AI introduce you.",
   "short_name": "Serendip",
-  "description": "AI-native blind-date experiences at vetted public partner cafés for adults 18+.",
+  "description": "Passwordless AI-native arranged dates at vetted Silicon Valley and San Francisco bookshops, museum cafés, and specialty roasters for adults 18+.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#fff7f8",
-  "theme_color": "#fff7f8",
+  "background_color": "#faf8f5",
+  "theme_color": "#faf8f5",
   "lang": "en-US",
   "categories": ["lifestyle", "social"],
   "icons": [

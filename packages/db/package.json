@@ -105,6 +105,10 @@
       "types": "./src/migration-status.ts",
       "default": "./src/migration-status.ts"
     },
+    "./telemetry": {
+      "types": "./src/telemetry.ts",
+      "default": "./src/telemetry.ts"
+    },
     "./test-db": {
       "types": "./src/test-db.ts",
       "default": "./src/test-db.ts"

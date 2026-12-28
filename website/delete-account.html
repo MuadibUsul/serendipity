@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#fff7f8" />
+    <meta name="theme-color" content="#faf8f5" />
     <meta
       name="description"
       content="Delete your Serendip account and personal data — instant in-app self-service deletion or out-of-app web deletion request for Google Play, iOS, and web users, with full data retention and erasure details."
@@ -14,14 +14,14 @@
     <meta property="og:title" content="Delete Account &amp; Personal Data — Serendip" />
     <meta
       property="og:description"
-      content="How to permanently delete your Serendip account and personal data in-app or from the web after uninstalling the app."
+      content="How to permanently delete your Serendip account, connected sa_agent_* tokens, and personal data in-app or from the web after uninstalling the app."
     />
     <meta property="og:image" content="/assets/og-serendip.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Delete Account &amp; Personal Data — Serendip" />
     <meta
       name="twitter:description"
-      content="Instant in-app account deletion or out-of-app web deletion request for Serendip users, plus our complete data erasure schedule."
+      content="Instant in-app account deletion or out-of-app web deletion request for Serendip users, plus our complete Google Play Data Safety erasure schedule."
     />
     <meta name="twitter:image" content="/assets/og-serendip.png" />
     <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
@@ -59,7 +59,7 @@
     <header class="site-header">
       <div class="nav-shell">
         <a class="brand" href="./index.html" aria-label="Serendip home">
-          <span class="brand-orb" aria-hidden="true"></span>
+          <span class="brand-mark" aria-hidden="true"></span>
           <span>serendip<span class="brand-period">.</span></span>
         </a>
         <nav class="main-nav" id="main-nav" aria-label="Account deletion navigation">
@@ -86,28 +86,31 @@
       <article class="legal-card">
         <h1>Delete Your Serendip Account &amp; Data</h1>
         <p class="legal-meta">
-          Developer: Serendip · App Package: <code>app.serendip.android</code> / iOS · North America
+          Developer: Serendip · App Package: <code>app.serendip.android</code> / iOS · Silicon
+          Valley &amp; San Francisco
         </p>
         <p>
-          You are in complete control of your Serendip account and sovereign AI memory vault. You
-          can permanently delete your account and associated personal data either
-          <strong>instantly inside the Serendip app</strong> or
+          You are in complete control of your passwordless Serendip account, connected AI agent
+          tokens, and sovereign memory vault. You can permanently delete your account and associated
+          personal data either <strong>instantly inside the Serendip app</strong> or
           <strong>from the web on this page</strong>—even if you have already uninstalled the app.
         </p>
 
         <div class="legal-callout">
-          <strong>Want a copy of your data first?</strong> Before deleting your account, you can
-          download a complete machine-readable JSON export (including your profile facts, consents,
-          long-term <code>agent_memories</code>, and 8D <code>preference_posteriors</code>) inside
-          the app under <strong>••• Account → Privacy &amp; Data → Export My Data</strong>.
+          <strong>Zero Voice Recordings &amp; Optional Data Export:</strong> Serendip has no
+          built-in voice orb and blocks microphone recording (<code>RECORD_AUDIO</code>), so zero
+          voice or audio files ever exist to retain. Before deleting your account, you can download
+          a full JSON export (including your profile facts, consents, long-term
+          <code>agent_memories</code>, and 8D <code>preference_posteriors</code>) inside the app
+          under <strong>••• Account → Privacy &amp; Data → Export My Data</strong>.
         </div>
 
         <h2>Option A — Instant In-App Self-Service Deletion (Fastest)</h2>
         <p>If you still have the Serendip app installed on your Android or iOS device:</p>
         <ol class="legal-steps">
           <li>
-            Open <strong>Serendip</strong> and tap the <strong>•••</strong> (<strong>Account</strong>)
-            button in the top-right corner.
+            Open <strong>Serendip</strong> and tap the <strong>•••</strong>
+            (<strong>Account</strong>) button in the top-right corner.
           </li>
           <li>
             Select <strong>Privacy &amp; Data</strong>, then tap <strong>Delete Account</strong> and
@@ -123,7 +126,7 @@
 
         <h2>Option B — Out-of-App Web Deletion Request (No App Install Required)</h2>
         <p>
-          If you have already uninstalled Serendip or no longer have access to your phone, submit a
+          If you have already uninstalled Serendip or no longer have access to your device, submit a
           verified deletion request directly to our Privacy Desk at
           <a href="mailto:privacy@meetserendip.com">privacy@meetserendip.com</a>:
         </p>
@@ -134,9 +137,10 @@
             <strong>"Serendip Account &amp; Data Deletion Request"</strong>).
           </li>
           <li>
-            Include the <strong>registered mobile number</strong> (<code>+1</code> US/Canada or
-            <code>+86</code>) or the <strong>6-character AI claim / pairing record</strong>
-            associated with your account so we can verify ownership and prevent unauthorized
+            Include your <strong>6-character AI pairing / claim code</strong>, your
+            <strong>Account reference or connected <code>sa_agent_*</code> token prefix</strong>, or
+            your <strong>registered mobile number</strong> (<code>+1</code> US/Canada or
+            <code>+86</code>, if linked) so we can verify ownership and prevent unauthorized
             third-party deletion.
           </li>
           <li>
@@ -149,7 +153,7 @@
         <div class="legal-action-row">
           <a
             class="legal-cta"
-            href="mailto:privacy@meetserendip.com?subject=Serendip%20Account%20%26%20Data%20Deletion%20Request&amp;body=Please%20permanently%20delete%20my%20Serendip%20account%20and%20associated%20personal%20data.%0A%0ARegistered%20phone%20number%20(%2B1%20%2F%20%2B86)%20or%206-character%20AI%20claim%2Fpair%20code%3A%20"
+            href="mailto:privacy@meetserendip.com?subject=Serendip%20Account%20%26%20Data%20Deletion%20Request&amp;body=Please%20permanently%20delete%20my%20Serendip%20account%20and%20associated%20personal%20data.%0A%0A6-character%20AI%20pair%2Fclaim%20code%2C%20Account%20ID%2C%20or%20registered%20phone%20(%2B1%20%2F%20%2B86)%3A%20"
             >Request Account Deletion via Email <span aria-hidden="true">→</span></a
           >
         </div>
@@ -173,8 +177,8 @@
               <tr>
                 <td>
                   <strong>Account Profile &amp; Contact Card</strong><br />
-                  <code>app.users</code> profile fields, keyed phone hash, 18+ KYC attestation
-                  pointers, and opt-in contact swap card
+                  <code>app.users</code> profile fields, Personal Aura, optional keyed phone hash,
+                  18+ KYC attestation pointers, and double-blind contact swap card
                 </td>
                 <td><span class="legal-badge legal-badge--purge">Permanently Purged</span></td>
                 <td>Erased immediately upon in-app deletion (or within 7-day web request SLA).</td>
@@ -183,7 +187,8 @@
                 <td>
                   <strong>Profile Versions &amp; Facts</strong><br />
                   <code>profile_versions</code> &amp; <code>profile_facts</code> (preferences,
-                  availability windows, neighborhood, dietary tags, psychometric traits)
+                  <code>10:00–21:30</code> availability windows, corridor, dietary tags,
+                  psychometric traits)
                 </td>
                 <td><span class="legal-badge legal-badge--purge">Permanently Purged</span></td>
                 <td>Erased immediately; excluded from all candidate recall and A2A matching.</td>
@@ -200,11 +205,11 @@
               <tr>
                 <td>
                   <strong>Sessions &amp; Connected AI Tokens</strong><br />
-                  Mobile <code>auth_sessions</code>, refresh tokens, and scoped
+                  Mobile <code>auth_sessions</code>, refresh tokens, pairing/claim codes, and scoped
                   <code>sa_agent_*</code> external AI sync tokens
                 </td>
                 <td><span class="legal-badge legal-badge--purge">Revoked &amp; Purged</span></td>
-                <td>Revoked instantaneously (`401 Unauthorized` on any subsequent API call).</td>
+                <td>Revoked instantaneously (<code>401 Unauthorized</code> on any subsequent call).</td>
               </tr>
               <tr>
                 <td>
@@ -222,12 +227,14 @@
                   (<code>payment_orders</code>, <code>refunds</code>)
                 </td>
                 <td>
-                  <span class="legal-badge legal-badge--retain">Pseudonymized Statutory Record</span>
+                  <span class="legal-badge legal-badge--retain"
+                    >Pseudonymized Statutory Record</span
+                  >
                 </td>
                 <td>
                   De-linked from personal identifiers and retained strictly for statutory tax,
-                  financial accounting, and payment-dispute compliance (up to 7 years where
-                  mandated by law).
+                  financial accounting, and payment-dispute compliance (up to 7 years where mandated
+                  by law).
                 </td>
               </tr>
               <tr>
@@ -252,9 +259,9 @@
         <p>
           Want to revoke optional consents, clear specific profile facts, or pause matching without
           deleting your entire account? Open <strong>Serendip → ••• Account</strong> anytime, or
-          contact our Privacy Team at <a href="mailto:privacy@meetserendip.com">privacy@meetserendip.com</a>.
-          Read our full <a href="./privacy.html">Privacy Policy</a> for complete CCPA/CPRA and
-          PIPEDA disclosures.
+          contact our Privacy Team at
+          <a href="mailto:privacy@meetserendip.com">privacy@meetserendip.com</a>. Read our full
+          <a href="./privacy.html">Privacy Policy</a> for complete CCPA/CPRA and PIPEDA disclosures.
         </p>
       </article>
     </main>
@@ -262,7 +269,7 @@
     <footer class="site-footer">
       <div class="section-wrap footer-top">
         <a class="brand brand--footer" href="./index.html"
-          ><span class="brand-orb" aria-hidden="true"></span
+          ><span class="brand-mark" aria-hidden="true"></span
           ><span>serendip<span class="brand-period">.</span></span></a
         >
         <div class="footer-links">
@@ -275,7 +282,7 @@
       </div>
       <div class="section-wrap footer-bottom">
         <span>© <span id="copyright-year">2026</span> Serendip. All rights reserved.</span>
-        <span>North America · Strictly for adults 18+</span>
+        <span>Silicon Valley &amp; San Francisco · Strictly for adults 18+</span>
       </div>
     </footer>
     <script src="./site-config.js"></script>

@@ -6,6 +6,7 @@ import {
   Header,
   HttpCode,
   Inject,
+  Optional,
   Param,
   Post,
   Put,
@@ -13,6 +14,7 @@ import {
   Req,
 } from "@nestjs/common";
 import type { ChatMessage, RelationshipRepository, RelationshipSummary } from "@serendipity/db";
+import type { ProductTelemetryRepository } from "@serendipity/db/telemetry";
 import { parseContact, parseMessageBody } from "@serendipity/relationships";
 import type { ChatRefusal, ContactView } from "@serendipity/relationships";
 import type { FastifyRequest } from "fastify";
@@ -21,7 +23,8 @@ import { ownField } from "./body.js";
 import type { Callers } from "./callers.js";
 import { isUuid } from "./callers.js";
 import { ApiError } from "./errors.js";
-import { CALLERS, CLOCK, RELATIONSHIPS } from "./tokens.js";
+import type { Metrics } from "./metrics.js";
+import { CALLERS, CLOCK, METRICS, RELATIONSHIPS, TELEMETRY } from "./tokens.js";
 import { traceOf } from "./tracing.js";
 
 export interface MessageBody {
@@ -57,6 +60,8 @@ export class RelationshipsController {
     @Inject(RELATIONSHIPS) private readonly relationships: RelationshipRepository,
     @Inject(CALLERS) private readonly callers: Callers,
     @Inject(CLOCK) private readonly clock: () => Date,
+    @Optional() @Inject(METRICS) private readonly metrics?: Metrics,
+    @Optional() @Inject(TELEMETRY) private readonly telemetry?: ProductTelemetryRepository,
   ) {}
 
   private async caller(request: FastifyRequest): Promise<string> {
@@ -151,10 +156,15 @@ export class RelationshipsController {
     const parsed = parseContact(ownField(body, "kind"), ownField(body, "value"));
     if (!parsed.ok)
       throw new ApiError("invalid_request", "Choose wechat, phone or other, and one short line.");
-    const outcome = await this.relationships.offerContact(caller, id, parsed.card, this.clock());
+    const now = this.clock();
+    const outcome = await this.relationships.offerContact(caller, id, parsed.card, now);
     if (outcome === null) throw new ApiError("not_found");
     if (outcome === "closed") throw new ApiError("gone", "This chat has closed.");
     if (outcome === "swapped") throw new ApiError("conflict", "You have already swapped cards.");
+    if (outcome.status === "swapped") {
+      this.metrics?.observeOnboardingEvent("contact_swapped");
+      void this.telemetry?.record({ eventName: "contact_swapped", userId: caller }, now);
+    }
     return outcome;
   }
 

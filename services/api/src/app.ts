@@ -11,6 +11,7 @@ import type { AuthService } from "@serendipity/auth";
 import { DEPLOYED } from "@serendipity/config";
 import type { Environment } from "@serendipity/config";
 import type { PushNotifier } from "@serendipity/db/push";
+import type { ProductTelemetryRepository } from "@serendipity/db/telemetry";
 import { redactText } from "@serendipity/redact";
 import type { FastifyRequest } from "fastify";
 
@@ -76,6 +77,7 @@ export interface ApiOptions {
   readonly commercial?: CommercialDeps;
   readonly admin?: AdminDeps;
   readonly push?: PushNotifier;
+  readonly telemetry?: ProductTelemetryRepository | undefined;
   readonly corsOrigins?: readonly string[];
   readonly rateLimit?: RateLimitOptions;
   readonly bodyLimit?: number;
@@ -181,6 +183,7 @@ export async function createApi({
   commercial,
   admin,
   push,
+  telemetry,
   corsOrigins = [],
   rateLimit = { max: 300, windowMs: 60_000 },
   bodyLimit = DEFAULT_BODY_LIMIT_BYTES,
@@ -562,6 +565,7 @@ export async function createApi({
       ...(commercial === undefined ? {} : { commercial }),
       ...(admin === undefined ? {} : { admin }),
       ...(push === undefined ? {} : { push }),
+      ...(telemetry === undefined ? {} : { telemetry }),
     }),
     adapter,
     { logger: new NestLogger(logger), abortOnError: false, rawBody: true },

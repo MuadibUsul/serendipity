@@ -8,7 +8,13 @@ import { REPORT_STATES } from "@serendipity/safety";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AdminApiClient, FORBIDDEN_ADMIN_MESSAGE } from "./api.js";
-import type { AdminOverviewResponse } from "./api.js";
+import type {
+  AdminAnalyticsResponse,
+  AdminAuditEventWireItem,
+  AdminOverviewResponse,
+  AdminUserWireItem,
+  AdminVenueWireItem,
+} from "./api.js";
 import {
   SESSION_STORAGE_KEY,
   loadOperatorSession,
@@ -21,18 +27,24 @@ import { resolveAdminConfig, validateApiBaseUrl } from "./config.js";
 import { initAdminConsole } from "./main.js";
 import {
   ACCOUNT_STATUSES,
+  CURATED_PERSONAL_AURAS,
   DATE_FILTER_OPTIONS,
   SAFE_VENUE_CATEGORIES,
+  SUPPORTED_REGIONS,
   addPartnerVenue,
   applyOpsCommand,
   createInitialAdminState,
   formatAuditLogCsv,
+  formatAuraLabel,
   formatMinorCurrency,
   safeVenueCategoryLabel,
+  validateLiveVenueInput,
 } from "./state.js";
 
 const INDEX_HTML_PATH = resolve(import.meta.dirname, "../index.html");
+const STYLES_CSS_PATH = resolve(import.meta.dirname, "./styles.css");
 const INDEX_HTML = readFileSync(INDEX_HTML_PATH, "utf8");
+const STYLES_CSS = readFileSync(STYLES_CSS_PATH, "utf8");
 
 function mountAdminDom(): void {
   window.__SERENDIP_ADMIN_NO_AUTOBOOT__ = true;
@@ -73,10 +85,92 @@ function sampleOverview(openReports = 1): AdminOverviewResponse {
   };
 }
 
-describe("apps/admin production configuration & URL hardening", () => {
-  it("contains zero hardcoded localhost or 127.0.0.1 URLs in index.html", () => {
+function sampleAnalytics(windowDays = 7): AdminAnalyticsResponse {
+  return {
+    window_days: windowDays,
+    generated_at: "2026-12-20T16:00:00.000Z",
+    funnel: {
+      skill_md_fetched: 510,
+      pair_codes_created: 340,
+      onboarding_completed: 295,
+      match_ready_users: 268,
+      dates_arranged: 96,
+      dates_checked_in: 84,
+      mutual_connections: 62,
+      contacts_swapped: 54,
+    },
+    channels: {
+      agent_pair: 148,
+      agent_register: 79,
+      web_json_paste: 48,
+      claim_code: 20,
+    },
+    daily_series: [
+      { date: "2026-12-14", onboarded: 32, dates_arranged: 10, checked_in: 8, mutuals: 6 },
+      { date: "2026-12-15", onboarded: 38, dates_arranged: 12, checked_in: 11, mutuals: 8 },
+      { date: "2026-12-16", onboarded: 41, dates_arranged: 14, checked_in: 12, mutuals: 9 },
+      { date: "2026-12-17", onboarded: 44, dates_arranged: 15, checked_in: 13, mutuals: 10 },
+      { date: "2026-12-18", onboarded: 46, dates_arranged: 16, checked_in: 14, mutuals: 11 },
+      { date: "2026-12-19", onboarded: 50, dates_arranged: 15, checked_in: 14, mutuals: 9 },
+      { date: "2026-12-20", onboarded: 44, dates_arranged: 14, checked_in: 12, mutuals: 9 },
+    ],
+    corridors: [
+      {
+        region: "US_SV",
+        active_users: 215,
+        match_ready_users: 148,
+        active_venues: 8,
+        active_dates: 7,
+      },
+      {
+        region: "US_SF",
+        active_users: 175,
+        match_ready_users: 120,
+        active_venues: 8,
+        active_dates: 5,
+      },
+    ],
+    auras: [
+      { aura_id: "coastal_mist", count: 64 },
+      { aura_id: "alpine_sage", count: 52 },
+      { aura_id: "warm_linen", count: 47 },
+      { aura_id: "dusk_iris", count: 38 },
+    ],
+    neighborhoods: [
+      { neighborhood: "Downtown Palo Alto", region: "US_SV", venues_count: 3, active_dates: 4 },
+      { neighborhood: "Hayes Valley", region: "US_SF", venues_count: 3, active_dates: 3 },
+      { neighborhood: "Mountain View", region: "US_SV", venues_count: 2, active_dates: 2 },
+    ],
+  };
+}
+
+describe("apps/admin production configuration, Gallery Ivory palette & default token auth tab", () => {
+  it("contains zero hardcoded localhost or 127.0.0.1 URLs, uses Gallery Ivory #faf8f5, and sets Operator Access Token as default active login tab", () => {
     expect(INDEX_HTML).not.toMatch(/127\.0\.0\.1|localhost/i);
     expect(INDEX_HTML).toContain('content="noindex, nofollow, noarchive"');
+    expect(INDEX_HTML).toContain('<meta name="theme-color" content="#faf8f5" />');
+    expect(INDEX_HTML).not.toContain("#fff7f8");
+    expect(STYLES_CSS).toContain("--bg: #faf8f5;");
+    expect(STYLES_CSS).not.toContain("#fff7f8");
+
+    const doc = new DOMParser().parseFromString(INDEX_HTML, "text/html");
+    expect(doc.querySelectorAll("style")).toHaveLength(0);
+    expect(doc.querySelectorAll("[style]")).toHaveLength(0);
+
+    const tokenTab = doc.getElementById("auth-tab-token");
+    const otpTab = doc.getElementById("auth-tab-otp");
+    const tokenForm = doc.getElementById("auth-form-token");
+    const otpForm = doc.getElementById("auth-form-otp");
+    expect(tokenTab?.classList.contains("is-active")).toBe(true);
+    expect(tokenTab?.getAttribute("aria-selected")).toBe("true");
+    expect(otpTab?.classList.contains("is-active")).toBe(false);
+    expect(otpTab?.getAttribute("aria-selected")).toBe("false");
+    expect(tokenForm?.hasAttribute("hidden")).toBe(false);
+    expect(otpForm?.hasAttribute("hidden")).toBe(true);
+
+    // Venue modal defaults to Palo Alto / Silicon Valley coordinates (37.4448, -122.1617)
+    expect((doc.getElementById("venue-lat") as HTMLInputElement | null)?.value).toBe("37.4448");
+    expect((doc.getElementById("venue-lng") as HTMLInputElement | null)?.value).toBe("-122.1617");
   });
 
   it("defaults to relative /api proxy and strips loopback links on deployed HTTPS origins", () => {
@@ -129,14 +223,52 @@ describe("apps/admin domain parity, double-action gates & CSV export hardening",
     for (const ticket of initial.safety) {
       expect(validReports.has(ticket.status)).toBe(true);
     }
+    expect(SUPPORTED_REGIONS).toEqual(["US_SV", "US_SF", "US_NYC", "CA_TOR"]);
+    for (const aura of CURATED_PERSONAL_AURAS) {
+      expect(formatAuraLabel(aura)).toBeTruthy();
+    }
   });
 
-  it("formats USD, CAD, and CNY minor currency units and labels all SafeVenueCategory values", () => {
+  it("formats USD, CAD, and CNY minor currency units, labels SafeVenueCategory, and validates live venue input", () => {
     expect(formatMinorCurrency(4200, "USD")).toBe("$42.00");
     expect(formatMinorCurrency(4450, "CAD")).toBe("CA$44.50");
     expect(formatMinorCurrency(8800, "CNY")).toBe("¥88.00");
     for (const cat of SAFE_VENUE_CATEGORIES) {
       expect(safeVenueCategoryLabel(cat)).toBeTruthy();
+    }
+
+    const invalidReason = validateLiveVenueInput({
+      name: "Books Inc. Palo Alto",
+      region: "US_SV",
+      neighborhood: "Downtown Palo Alto",
+      address: "317 University Ave",
+      category: "bookstore_cafe",
+      latitude: 37.4448,
+      longitude: -122.1617,
+      priceMajor: 38,
+      currency: "USD",
+      dietaryRaw: "Vegan, Oat Milk",
+      reason: "short",
+    });
+    expect(invalidReason.ok).toBe(false);
+
+    const validVenue = validateLiveVenueInput({
+      name: "Books Inc. Palo Alto",
+      region: "US_SV",
+      neighborhood: "Downtown Palo Alto",
+      address: "317 University Ave",
+      category: "bookstore_cafe",
+      latitude: 37.4448,
+      longitude: -122.1617,
+      priceMajor: 38,
+      currency: "USD",
+      dietaryRaw: "Vegan, Oat Milk",
+      reason: "Onboarded verified Palo Alto bookstore café in safe hours",
+    });
+    expect(validVenue.ok).toBe(true);
+    if (validVenue.ok) {
+      expect(validVenue.payload.amount_minor).toBe(3800);
+      expect(validVenue.payload.accommodates).toEqual(["Vegan", "Oat Milk"]);
     }
   });
 
@@ -292,7 +424,7 @@ describe("apps/admin RBAC /v1/admin/* client, 403 gate & session hygiene", () =>
     expect(seenUrls).toEqual(["/api/v1/auth/session", "/api/v1/admin/me", "/api/v1/auth/logout"]);
   });
 
-  it("sends CORS-allowlisted headers including Idempotency-Key on /v1/admin/* mutations and parses RFC 9457 errors", async () => {
+  it("sends CORS-allowlisted headers including Idempotency-Key across all /v1/admin/* endpoints and parses RFC 9457 errors", async () => {
     const calls: { url: string; init: RequestInit }[] = [];
     let currentSession: OperatorSession | null = null;
     const corsAllowedHeaders = new Set([
@@ -336,6 +468,141 @@ describe("apps/admin RBAC /v1/admin/* client, 403 gate & session hygiene", () =>
               operator_id: "op_112233445566",
               auth_mode: "operator_token",
               server_time: "2026-12-20T16:00:00.000Z",
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      if (url === "/api/v1/admin/analytics?days=7") {
+        return Promise.resolve(
+          new Response(JSON.stringify(sampleAnalytics(7)), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (url === "/api/v1/admin/users?limit=100&status=active") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              users: [
+                {
+                  id: "00000000-0000-4000-8000-000000000011",
+                  user_ref: "usr_a1b2c3d4e5",
+                  status: "active",
+                  region: "US_SV",
+                  onboarding_channel: "agent_pair",
+                  personal_aura: "coastal_mist",
+                  age_verified: true,
+                  match_ready: true,
+                  dates_count: 3,
+                  created_at: "2026-12-19T12:00:00.000Z",
+                },
+              ],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      if (url === "/api/v1/admin/users/00000000-0000-4000-8000-000000000011/status") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              user: {
+                id: "00000000-0000-4000-8000-000000000011",
+                user_ref: "usr_a1b2c3d4e5",
+                status: "paused",
+                region: "US_SV",
+                onboarding_channel: "agent_pair",
+                personal_aura: "coastal_mist",
+                age_verified: true,
+                match_ready: false,
+                dates_count: 3,
+                created_at: "2026-12-19T12:00:00.000Z",
+              },
+              audit_recorded: true,
+              operator_id: "op_112233445566",
+              trace_id: "tr-user-status-1",
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      if (url === "/api/v1/admin/venues" && init?.method === "POST") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              venue: {
+                id: "vn-created-1",
+                name: "Books Inc. Palo Alto",
+                region: "US_SV",
+                category: "bookstore_cafe",
+                neighborhood: "Downtown Palo Alto",
+                address: "317 University Ave, Palo Alto, CA",
+                latitude: 37.4448,
+                longitude: -122.1617,
+                is_public_space: true,
+                safe_hours_window: "10:00-21:30",
+                status: "active",
+                active: true,
+                amount_minor: 3800,
+                currency: "USD",
+                scheduled_dates_count: 0,
+              },
+              audit_recorded: true,
+              operator_id: "op_112233445566",
+              trace_id: "tr-venue-create-1",
+            }),
+            { status: 201, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      if (url === "/api/v1/admin/venues/vn-created-1/status") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              venue: {
+                id: "vn-created-1",
+                name: "Books Inc. Palo Alto",
+                region: "US_SV",
+                category: "bookstore_cafe",
+                neighborhood: "Downtown Palo Alto",
+                is_public_space: true,
+                safe_hours_window: "10:00-21:30",
+                status: "suspended",
+                active: false,
+                amount_minor: 3800,
+                currency: "USD",
+                scheduled_dates_count: 0,
+              },
+              audit_recorded: true,
+              operator_id: "op_112233445566",
+              trace_id: "tr-venue-status-1",
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      if (url === "/api/v1/admin/audit-events?limit=50") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              events: [
+                {
+                  id: "9001",
+                  at: "2026-12-20T16:05:00.000Z",
+                  actor_type: "staff",
+                  actor_ref: "op_112233445566",
+                  action: "admin.venue.created",
+                  object_type: "venue",
+                  object_id: "vn-created-1",
+                  metadata: {
+                    name: "Books Inc. Palo Alto",
+                    region: "US_SV",
+                    reason: "Onboarded verified Palo Alto bookstore café",
+                  },
+                },
+              ],
             }),
             { status: 200, headers: { "content-type": "application/json" } },
           ),
@@ -407,6 +674,42 @@ describe("apps/admin RBAC /v1/admin/* client, 403 gate & session hygiene", () =>
     const verified = await client.verifyBearerToken("op_secret_token_at_least_32_bytes_long_001");
     expect(verified.operatorId).toBe("op_112233445566");
 
+    const analytics = await client.getAnalytics(7);
+    expect(analytics.funnel.skill_md_fetched).toBe(510);
+
+    const users = await client.listUsers({ limit: 100, status: "active" });
+    expect(users.users[0]?.user_ref).toBe("usr_a1b2c3d4e5");
+
+    const updatedUser = await client.updateUserStatus("00000000-0000-4000-8000-000000000011", {
+      status: "paused",
+      reason: "Temporary member hold per support ticket",
+    });
+    expect(updatedUser.user.status).toBe("paused");
+
+    const createdVenue = await client.createVenue({
+      name: "Books Inc. Palo Alto",
+      region: "US_SV",
+      neighborhood: "Downtown Palo Alto",
+      address: "317 University Ave, Palo Alto, CA",
+      category: "bookstore_cafe",
+      latitude: 37.4448,
+      longitude: -122.1617,
+      amount_minor: 3800,
+      currency: "USD",
+      accommodates: ["Vegan"],
+      reason: "Onboarded verified Palo Alto bookstore café",
+    });
+    expect(createdVenue.venue.region).toBe("US_SV");
+
+    const suspendedVenue = await client.updateVenueStatus("vn-created-1", {
+      status: "suspended",
+      reason: "Temporary renovation closure this week",
+    });
+    expect(suspendedVenue.venue.status).toBe("suspended");
+
+    const auditEvents = await client.listAuditEvents(50);
+    expect(auditEvents.events[0]?.action).toBe("admin.venue.created");
+
     const resolved = await client.resolveReport("rep-1", {
       decision: "uphold",
       reason: "Confirmed severe harassment violation",
@@ -426,47 +729,100 @@ describe("apps/admin RBAC /v1/admin/* client, 403 gate & session hygiene", () =>
         expect(corsAllowedHeaders.has(h.toLowerCase())).toBe(true);
       }
     }
-    const resolveHeaders = calls[2]?.init.headers as Record<string, string>;
-    expect(resolveHeaders["Idempotency-Key"]).toBeTruthy();
+    const postCallsWithIdempotency = calls.filter((c) => c.init.method === "POST").slice(1);
+    for (const postCall of postCallsWithIdempotency) {
+      const headers = postCall.init.headers as Record<string, string>;
+      expect(headers["Idempotency-Key"]).toBeTruthy();
+    }
   });
 });
 
-describe("apps/admin live RBAC hydration, keyboard shortcuts, auto-refresh & XSS/CSP safety", () => {
+describe("apps/admin live RBAC hydration across all 6 new endpoints, keyboard shortcuts, auto-refresh & XSS/CSP safety", () => {
   afterEach(() => {
     vi.useRealTimers();
     Object.defineProperty(document, "hidden", { value: false, configurable: true });
   });
 
-  it("hydrates /v1/admin/* live data, executes live report resolution, supports shortcuts & tab-aware auto-refresh, and renders zero inline styles", async () => {
+  it("unlocks via default Operator Access Token tab, renders live analytics/users/venues/audit-events, executes live user/venue/report mutations, exports live audit CSV, and renders zero inline styles", async () => {
     mountAdminDom();
 
     let overviewFetches = 0;
     let reportResolved = false;
+    const requestedAnalyticsWindows: number[] = [];
 
-    const mockFetch: typeof fetch = (input) => {
+    const liveUsers: AdminUserWireItem[] = [
+      {
+        id: "00000000-0000-4000-8000-000000000101",
+        user_ref: "usr_sv11223344",
+        status: "active",
+        region: "US_SV",
+        onboarding_channel: "agent_pair",
+        personal_aura: "coastal_mist",
+        age_verified: true,
+        match_ready: true,
+        dates_count: 5,
+        created_at: "2026-12-18T18:00:00.000Z",
+      },
+      {
+        id: "00000000-0000-4000-8000-000000000102",
+        user_ref: "usr_sf55667788",
+        status: "paused",
+        region: "US_SF",
+        onboarding_channel: "web_json_paste",
+        personal_aura: "alpine_sage",
+        age_verified: true,
+        match_ready: false,
+        dates_count: 2,
+        created_at: "2026-12-19T18:00:00.000Z",
+      },
+    ];
+
+    const liveVenues: AdminVenueWireItem[] = [
+      {
+        id: "vn-live-01",
+        name: "Sightglass Coffee",
+        region: "US_SF",
+        category: "public_cafe",
+        neighborhood: "SoMa",
+        address: "270 7th St, San Francisco, CA",
+        is_public_space: true,
+        safe_hours_window: "10:00-21:30",
+        status: "active",
+        active: true,
+        amount_minor: 8800,
+        currency: "CNY",
+        scheduled_dates_count: 3,
+      },
+    ];
+
+    const liveAuditEvents: AdminAuditEventWireItem[] = [
+      {
+        id: "evt-8001",
+        at: "2026-12-20T15:45:00.000Z",
+        actor_type: "staff",
+        actor_ref: "op_99887766",
+        action: "admin.system.boot_check",
+        object_type: "system",
+        object_id: "bay-area-corridor",
+        metadata: {
+          corridors: "US_SV,US_SF",
+          reason: "Initial shift readiness audit check",
+        },
+      },
+    ];
+
+    const mockFetch: typeof fetch = (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const method = init?.method ?? "GET";
+      const parsedBody =
+        typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {};
 
-      if (url === "/api/v1/auth/session") {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              user_id: "usr-staff-001",
-              new_account: false,
-              access_token: "acc-live-token-0001",
-              access_expires_at: "2030-01-01T00:00:00.000Z",
-              refresh_token: "ref-live-token-0001",
-              refresh_expires_at: "2030-01-08T00:00:00.000Z",
-            }),
-            { status: 200, headers: { "content-type": "application/json" } },
-          ),
-        );
-      }
       if (url === "/api/v1/admin/me") {
         return Promise.resolve(
           new Response(
             JSON.stringify({
-              operator_id: "usr-staff-001",
-              auth_mode: "staff_jwt",
+              operator_id: "op_99887766",
+              auth_mode: "operator_token",
               server_time: "2026-12-20T16:00:00.000Z",
             }),
             { status: 200, headers: { "content-type": "application/json" } },
@@ -480,6 +836,158 @@ describe("apps/admin live RBAC hydration, keyboard shortcuts, auto-refresh & XSS
             status: 200,
             headers: { "content-type": "application/json" },
           }),
+        );
+      }
+      if (url.startsWith("/api/v1/admin/analytics")) {
+        const match = /days=(\d+)/.exec(url);
+        const days = match?.[1] !== undefined ? Number(match[1]) : 7;
+        requestedAnalyticsWindows.push(days);
+        return Promise.resolve(
+          new Response(JSON.stringify(sampleAnalytics(days)), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (url.startsWith("/api/v1/admin/users") && method === "GET") {
+        return Promise.resolve(
+          new Response(JSON.stringify({ users: liveUsers }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (
+        url === "/api/v1/admin/users/00000000-0000-4000-8000-000000000101/status" &&
+        method === "POST"
+      ) {
+        const nextStatus = parsedBody["status"] as "active" | "paused" | "suspended";
+        const reason = typeof parsedBody["reason"] === "string" ? parsedBody["reason"] : "";
+        const target = liveUsers[0];
+        if (target === undefined) {
+          return Promise.resolve(new Response(null, { status: 404 }));
+        }
+        const updated: AdminUserWireItem = {
+          ...target,
+          status: nextStatus,
+          match_ready: nextStatus === "active",
+        };
+        liveUsers[0] = updated;
+        liveAuditEvents.unshift({
+          id: `evt-${String(8001 + liveAuditEvents.length)}`,
+          at: "2026-12-20T16:02:00.000Z",
+          actor_type: "staff",
+          actor_ref: "op_99887766",
+          action: "admin.user.status_changed",
+          object_type: "user",
+          object_id: updated.user_ref,
+          metadata: { status: nextStatus, reason, trace_id: "tr-user-mut-1" },
+        });
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              user: updated,
+              audit_recorded: true,
+              operator_id: "op_99887766",
+              trace_id: "tr-user-mut-1",
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      if (url === "/api/v1/admin/venues" && method === "GET") {
+        return Promise.resolve(
+          new Response(JSON.stringify({ venues: liveVenues }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (url === "/api/v1/admin/venues" && method === "POST") {
+        const created: AdminVenueWireItem = {
+          id: "vn-palo-alto-01",
+          name: typeof parsedBody["name"] === "string" ? parsedBody["name"] : "",
+          region: typeof parsedBody["region"] === "string" ? parsedBody["region"] : "US_SV",
+          category: parsedBody["category"] as "bookstore_cafe",
+          neighborhood:
+            typeof parsedBody["neighborhood"] === "string" ? parsedBody["neighborhood"] : "",
+          address: typeof parsedBody["address"] === "string" ? parsedBody["address"] : "",
+          latitude: Number(parsedBody["latitude"]),
+          longitude: Number(parsedBody["longitude"]),
+          accommodates: (parsedBody["accommodates"] as string[] | undefined) ?? [],
+          is_public_space: true,
+          safe_hours_window: "10:00-21:30",
+          status: "active",
+          active: true,
+          amount_minor: Number(parsedBody["amount_minor"] ?? 4200),
+          currency: typeof parsedBody["currency"] === "string" ? parsedBody["currency"] : "USD",
+          scheduled_dates_count: 0,
+        };
+        liveVenues.unshift(created);
+        liveAuditEvents.unshift({
+          id: `evt-${String(8001 + liveAuditEvents.length)}`,
+          at: "2026-12-20T16:03:00.000Z",
+          actor_type: "staff",
+          actor_ref: "op_99887766",
+          action: "admin.venue.created",
+          object_type: "venue",
+          object_id: created.id,
+          metadata: {
+            name: created.name,
+            region: created.region,
+            reason: typeof parsedBody["reason"] === "string" ? parsedBody["reason"] : "",
+            trace_id: "tr-venue-new-1",
+          },
+        });
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              venue: created,
+              audit_recorded: true,
+              operator_id: "op_99887766",
+              trace_id: "tr-venue-new-1",
+            }),
+            { status: 201, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      if (url === "/api/v1/admin/venues/vn-live-01/status" && method === "POST") {
+        const nextStatus = parsedBody["status"] as "active" | "suspended" | "closed";
+        const idx = liveVenues.findIndex((v) => v.id === "vn-live-01");
+        const current = liveVenues[idx];
+        if (current === undefined) {
+          return Promise.resolve(new Response(null, { status: 404 }));
+        }
+        const updated: AdminVenueWireItem = {
+          ...current,
+          status: nextStatus,
+          active: nextStatus === "active",
+        };
+        liveVenues[idx] = updated;
+        liveAuditEvents.unshift({
+          id: `evt-${String(8001 + liveAuditEvents.length)}`,
+          at: "2026-12-20T16:04:00.000Z",
+          actor_type: "staff",
+          actor_ref: "op_99887766",
+          action: "admin.venue.status_changed",
+          object_type: "venue",
+          object_id: updated.id,
+          metadata: {
+            status: nextStatus,
+            reason: typeof parsedBody["reason"] === "string" ? parsedBody["reason"] : "",
+            trace_id: "tr-venue-toggle-1",
+          },
+        });
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              venue: updated,
+              audit_recorded: true,
+              operator_id: "op_99887766",
+              trace_id: "tr-venue-toggle-1",
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
         );
       }
       if (url === "/api/v1/admin/reports") {
@@ -509,6 +1017,20 @@ describe("apps/admin live RBAC hydration, keyboard shortcuts, auto-refresh & XSS
       }
       if (url === "/api/v1/admin/reports/rep-live-101/resolve") {
         reportResolved = true;
+        liveAuditEvents.unshift({
+          id: `evt-${String(8001 + liveAuditEvents.length)}`,
+          at: "2026-12-20T16:01:00.000Z",
+          actor_type: "staff",
+          actor_ref: "op_99887766",
+          action: "admin.report.resolved",
+          object_type: "report",
+          object_id: "rep-live-101",
+          metadata: {
+            decision: "suspend",
+            reason: typeof parsedBody["reason"] === "string" ? parsedBody["reason"] : "",
+            trace_id: "tr-live-resolve-101",
+          },
+        });
         return Promise.resolve(
           new Response(
             JSON.stringify({
@@ -527,7 +1049,7 @@ describe("apps/admin live RBAC hydration, keyboard shortcuts, auto-refresh & XSS
                 decided_at: "2026-12-20T16:01:00.000Z",
               },
               audit_recorded: true,
-              operator_id: "usr-staff-001",
+              operator_id: "op_99887766",
               trace_id: "tr-live-resolve-101",
             }),
             { status: 200, headers: { "content-type": "application/json" } },
@@ -561,29 +1083,12 @@ describe("apps/admin live RBAC hydration, keyboard shortcuts, auto-refresh & XSS
           ),
         );
       }
-      if (url === "/api/v1/admin/venues") {
+      if (url.startsWith("/api/v1/admin/audit-events")) {
         return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              venues: [
-                {
-                  id: "vn-live-01",
-                  name: "Sightglass Coffee",
-                  region: "San Francisco, CA",
-                  category: "public_cafe",
-                  neighborhood: "SoMa",
-                  is_public_space: true,
-                  safe_hours_window: "10:00-21:30",
-                  status: "active",
-                  active: true,
-                  amount_minor: 8800,
-                  currency: "CNY",
-                  scheduled_dates_count: 3,
-                },
-              ],
-            }),
-            { status: 200, headers: { "content-type": "application/json" } },
-          ),
+          new Response(JSON.stringify({ events: liveAuditEvents }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
         );
       }
 
@@ -597,32 +1102,160 @@ describe("apps/admin live RBAC hydration, keyboard shortcuts, auto-refresh & XSS
       autoRefreshIntervalMs: 1_000,
     });
 
-    // Sign in via Staff OTP -> auto-hydrates /v1/admin/*
-    (document.getElementById("auth-phone") as HTMLInputElement).value = "+14155550199";
-    (document.getElementById("auth-code") as HTMLInputElement).value = "654321";
-    (document.getElementById("auth-form-otp") as HTMLFormElement).dispatchEvent(
+    // Unlock via default active Operator Access Token tab (#auth-form-token)
+    expect((document.getElementById("auth-form-token") as HTMLFormElement).hidden).toBe(false);
+    expect((document.getElementById("auth-form-otp") as HTMLFormElement).hidden).toBe(true);
+    (document.getElementById("auth-bearer-token") as HTMLInputElement).value =
+      "op_live_production_bearer_token_99887766";
+    (document.getElementById("auth-form-token") as HTMLFormElement).dispatchEvent(
       new Event("submit", { bubbles: true, cancelable: true }),
     );
 
     await vi.waitFor(() => {
       expect(controller.getState().liveOverview?.users.verified).toBe(405);
+      expect(controller.getState().liveAnalytics?.funnel.skill_md_fetched).toBe(510);
     });
 
-    // Verify XSS neutralization, Safe-Venue/Safe-Time (10:00–21:30) badges, Soulmate Memory KPIs, CAD/CNY formatting & zero-inline-styles CSP compliance
+    // Verify Overview: Funnel, Channels, Curated Personal Auras, 7-Day Daily Series & US_SV / US_SF Corridors
     expect(document.querySelectorAll("img")).toHaveLength(0);
-    const kpiText = document.getElementById("kpi-grid")?.textContent ?? "";
-    expect(kpiText).toContain("Bayesian Memory Vaults");
-    expect(kpiText).toContain("312");
-    expect(kpiText).toContain("47 Soul Mirror shifts");
-    const datesText = document.getElementById("dates-tbody")?.textContent ?? "";
-    expect(datesText).toContain('Ritual Coffee <img src=x onerror="window.__xss=1">');
-    expect(datesText).toContain("Bookstore Café · Public ✓");
-    expect(datesText).toContain("10:00–21:30 Safe ✓");
-    expect(datesText).toContain("CA$44.00");
-    const venuesText = document.getElementById("venue-grid")?.textContent ?? "";
-    expect(venuesText).toContain("Public Café · Public ✓");
-    expect(venuesText).toContain("Safe 10:00–21:30 ✓");
-    expect(venuesText).toContain("¥88.00");
+    expect(document.querySelectorAll("[style]")).toHaveLength(0);
+    const funnelText = document.getElementById("funnel-list")?.textContent ?? "";
+    expect(funnelText).toContain("Skill.md Fetched");
+    expect(funnelText).toContain("510");
+    expect(funnelText).toContain("Contacts Swapped");
+    expect(funnelText).toContain("54");
+
+    const channelText = document.getElementById("channel-list")?.textContent ?? "";
+    expect(channelText).toContain("1-Line Agent Pair");
+    expect(channelText).toContain("148");
+    expect(channelText).toContain("Web AI JSON Paste");
+
+    const auraText = document.getElementById("aura-list")?.textContent ?? "";
+    expect(auraText).toContain("Coastal Mist · 64");
+    expect(auraText).toContain("Alpine Sage · 52");
+
+    const corridorText = document.getElementById("corridor-list")?.textContent ?? "";
+    expect(corridorText).toContain("US_SV · Silicon Valley");
+    expect(corridorText).toContain("US_SF · San Francisco");
+
+    const hoodText = document.getElementById("hood-list")?.textContent ?? "";
+    expect(hoodText).toContain("Downtown Palo Alto · US_SV");
+
+    expect(document.querySelectorAll("#weekly-chart svg rect.bar-fill-onboarded").length).toBe(7);
+
+    // Switch analytics window pill to 14 Days -> triggers GET /v1/admin/analytics?days=14
+    const pill14 = Array.from(
+      document.querySelectorAll<HTMLButtonElement>("#analytics-window-pills button"),
+    ).find((b) => b.getAttribute("data-days") === "14");
+    pill14?.click();
+    await vi.waitFor(() => {
+      expect(requestedAnalyticsWindows).toContain(14);
+      expect(controller.getState().liveAnalytics?.window_days).toBe(14);
+    });
+
+    // Verify Users (Privacy-Safe) live DB hydration & POST /v1/admin/users/:id/status mutation
+    const usersText = document.getElementById("users-tbody")?.textContent ?? "";
+    expect(usersText).toContain("usr_sv11223344");
+    expect(usersText).toContain("US_SV");
+    expect(usersText).toContain("Coastal Mist");
+    expect(usersText).toContain("Match Ready");
+
+    const pauseUserBtn = Array.from(
+      document.querySelectorAll<HTMLButtonElement>("#users-tbody button"),
+    ).find((b) => b.textContent === "Pause");
+    expect(pauseUserBtn).toBeDefined();
+    pauseUserBtn?.click();
+
+    expect(document.getElementById("confirm-modal")?.hidden).toBe(false);
+    (document.getElementById("confirm-reason") as HTMLTextAreaElement).value =
+      "Member requested temporary travel pause on matching";
+    (document.getElementById("confirm-form") as HTMLFormElement).dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+
+    await vi.waitFor(() => {
+      expect(controller.getState().users[0]?.accountStatus).toBe("paused");
+    });
+
+    // Verify + Add Venue live POST /v1/admin/venues
+    const addVenueBtn = document.getElementById("open-venue-modal") as HTMLButtonElement;
+    expect(addVenueBtn.hidden).toBe(false);
+    addVenueBtn.click();
+    expect(document.getElementById("venue-modal")?.hidden).toBe(false);
+
+    (document.getElementById("venue-region") as HTMLSelectElement).value = "US_SV";
+    (document.getElementById("venue-name") as HTMLInputElement).value = "Books Inc. Palo Alto";
+    (document.getElementById("venue-hood") as HTMLInputElement).value = "Downtown Palo Alto";
+    (document.getElementById("venue-address") as HTMLInputElement).value =
+      "317 University Ave, Palo Alto, CA";
+    (document.getElementById("venue-category") as HTMLSelectElement).value = "bookstore_cafe";
+    (document.getElementById("venue-price") as HTMLInputElement).value = "38";
+    (document.getElementById("venue-reason") as HTMLInputElement).value =
+      "Verified independent bookstore café in Palo Alto safe hours";
+    (document.getElementById("venue-form") as HTMLFormElement).dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+
+    await vi.waitFor(() => {
+      expect(controller.getState().venues.some((v) => v.name === "Books Inc. Palo Alto")).toBe(
+        true,
+      );
+    });
+
+    // Verify Venue Suspend via POST /v1/admin/venues/:id/status
+    const suspendSightglassBtn = Array.from(
+      document.querySelectorAll<HTMLButtonElement>("#venue-grid .venue-card button"),
+    ).find((b) => b.closest(".venue-card")?.textContent.includes("Sightglass Coffee"));
+    expect(suspendSightglassBtn?.textContent).toBe("Suspend Venue");
+    suspendSightglassBtn?.click();
+
+    expect(document.getElementById("confirm-modal")?.hidden).toBe(false);
+    (document.getElementById("confirm-reason") as HTMLTextAreaElement).value =
+      "Espresso bar plumbing maintenance window this weekend";
+    (document.getElementById("confirm-form") as HTMLFormElement).dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+
+    await vi.waitFor(() => {
+      const sightglass = controller.getState().venues.find((v) => v.id === "vn-live-01");
+      expect(sightglass?.active).toBe(false);
+      expect(sightglass?.venueStatus).toBe("suspended");
+    });
+
+    // Execute live safety report uphold decision through Double-Action Confirmation Modal
+    const safetyRowBtn = Array.from(
+      document.querySelectorAll<HTMLButtonElement>("#safety-tbody button"),
+    ).find((b) => b.textContent === "Uphold & Suspend");
+    expect(safetyRowBtn).toBeDefined();
+    safetyRowBtn?.click();
+
+    (document.getElementById("confirm-reason") as HTMLTextAreaElement).value =
+      "Verified P0 safety threat report against venue witness log";
+    (document.getElementById("confirm-token-input") as HTMLInputElement).value = "rep-live-101";
+    (document.getElementById("confirm-runbook-check") as HTMLInputElement).checked = true;
+    (document.getElementById("confirm-form") as HTMLFormElement).dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+
+    await vi.waitFor(() => {
+      expect(controller.getState().safety[0]?.status).toBe("actioned");
+    });
+
+    // Verify Shift Operations Audit Trail hydrated from PostgreSQL app.audit_events + CSV export
+    const auditText = document.getElementById("audit-tbody")?.textContent ?? "";
+    expect(auditText).toContain("evt-8001");
+    expect(auditText).toContain("admin.system.boot_check");
+    expect(auditText).toContain("admin.venue.created");
+    expect(auditText).toContain("admin.venue.status_changed");
+    expect(auditText).toContain("admin.user.status_changed");
+    expect(auditText).toContain("admin.report.resolved");
+    expect(auditText).toContain("tr-live-resolve-101");
+
+    const exportedCsv = formatAuditLogCsv(controller.getState().auditLog);
+    expect(exportedCsv).toContain("admin.venue.created");
+    expect(exportedCsv).toContain("admin.user.status_changed");
+
+    // Still zero inline style attributes after full live rendering and mutations
     expect(document.querySelectorAll("[style]")).toHaveLength(0);
 
     // Keyboard shortcut `/` focuses global search; `Escape` clears & blurs
@@ -640,28 +1273,6 @@ describe("apps/admin live RBAC hydration, keyboard shortcuts, auto-refresh & XSS
     await vi.waitFor(() => {
       expect(overviewFetches).toBeGreaterThan(fetchesBeforeR);
     });
-
-    // Execute live safety report uphold decision through Double-Action Confirmation Modal
-    const safetyRowBtn = Array.from(
-      document.querySelectorAll<HTMLButtonElement>("#safety-tbody button"),
-    ).find((b) => b.textContent === "Uphold & Suspend");
-    expect(safetyRowBtn).toBeDefined();
-    safetyRowBtn?.click();
-
-    expect(document.getElementById("confirm-modal")?.hidden).toBe(false);
-    (document.getElementById("confirm-reason") as HTMLTextAreaElement).value =
-      "Verified P0 safety threat report against venue witness log";
-    (document.getElementById("confirm-token-input") as HTMLInputElement).value = "rep-live-101";
-    (document.getElementById("confirm-runbook-check") as HTMLInputElement).checked = true;
-    (document.getElementById("confirm-form") as HTMLFormElement).dispatchEvent(
-      new Event("submit", { bubbles: true, cancelable: true }),
-    );
-
-    await vi.waitFor(() => {
-      expect(controller.getState().safety[0]?.status).toBe("actioned");
-    });
-    expect(controller.getState().auditLog[0]?.traceId).toBe("tr-live-resolve-101");
-    expect(document.getElementById("sr-announcer")?.textContent).toContain("rep-live-101");
 
     // Tab-aware auto-refresh: pauses while document.hidden === true, catches up on visibilitychange
     vi.useFakeTimers();
@@ -686,7 +1297,7 @@ describe("apps/admin live RBAC hydration, keyboard shortcuts, auto-refresh & XSS
         priceUsd: 9999,
         packageName: "Table",
         dietaryRaw: "Vegan",
-        operatorId: "usr-staff-001",
+        operatorId: "op_99887766",
         nowIso: "2026-12-20T00:00:00.000Z",
       }).ok,
     ).toBe(false);

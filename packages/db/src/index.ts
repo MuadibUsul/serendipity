@@ -91,17 +91,35 @@ export type {
   HomeState,
   HomeUpcomingDate,
 } from "./home.js";
-export { ADMIN_REPORT_DECISIONS, pgAdminRepository, pseudonymOf } from "./admin.js";
+export {
+  ADMIN_MUTABLE_VENUE_STATUSES,
+  ADMIN_REPORT_DECISIONS,
+  ADMIN_USER_STATUSES,
+  pgAdminRepository,
+  pseudonymOf,
+} from "./admin.js";
 export type {
+  AdminAnalyticsAuraCount,
+  AdminAnalyticsCorridor,
+  AdminAnalyticsDailyPoint,
+  AdminAnalyticsNeighborhood,
+  AdminAnalyticsView,
+  AdminAuditEventView,
   AdminDateView,
   AdminDbOverview,
+  AdminMutableVenueStatus,
   AdminReportDecision,
   AdminReportView,
   AdminRepository,
+  AdminUserStatus,
+  AdminUserView,
   AdminVenueStatus,
   AdminVenueView,
+  CreateAdminVenueInput,
   ForceMajeureOutcome,
   ResolveReportOutcome,
+  SetUserStatusOutcome,
+  SetVenueStatusOutcome,
 } from "./admin.js";
 export {
   EXPO_PUSH_URL,
@@ -146,3 +164,17 @@ export type {
   StoredOnboardingSessionPayload,
   StoredPairCodeRow,
 } from "./agent-codes.js";
+export {
+  PRODUCT_EVENT_NAMES,
+  inMemoryProductTelemetryRepository,
+  isProductEventName,
+  noopProductTelemetryRepository,
+  pgProductTelemetryRepository,
+} from "./telemetry.js";
+export type {
+  InMemoryProductTelemetryRepository,
+  NewProductEvent,
+  ProductEventName,
+  ProductTelemetryRepository,
+  StoredProductEvent,
+} from "./telemetry.js";

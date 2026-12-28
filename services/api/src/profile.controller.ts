@@ -1,4 +1,15 @@
-import { Body, Controller, Get, Header, HttpCode, Inject, Patch, Post, Req } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  HttpCode,
+  Inject,
+  Optional,
+  Patch,
+  Post,
+  Req,
+} from "@nestjs/common";
 import { buildExternalImportPrompt, parseExternalPortraitImport } from "@serendipity/ai-adapters";
 import type { InterviewMode, InterviewProvider, SubtextInsight } from "@serendipity/ai-adapters";
 import type {
@@ -8,6 +19,7 @@ import type {
   ProfileRepository,
   ProfileVersion,
 } from "@serendipity/db";
+import type { ProductTelemetryRepository } from "@serendipity/db/telemetry";
 import {
   ProfileConsentMissing,
   ProfileNotApprovable,
@@ -32,6 +44,7 @@ import type { FastifyRequest } from "fastify";
 import { isPlainObject, ownField } from "./body.js";
 import type { Callers } from "./callers.js";
 import { ApiError } from "./errors.js";
+import type { Metrics } from "./metrics.js";
 import {
   AGENT_MEMORY,
   CALLERS,
@@ -39,7 +52,9 @@ import {
   CONSENT_ADMIN,
   INTERVIEW_PROVIDER,
   INTERVIEW_REPO,
+  METRICS,
   PROFILE,
+  TELEMETRY,
 } from "./tokens.js";
 import { traceOf } from "./tracing.js";
 
@@ -87,6 +102,8 @@ export class ProfileController {
     @Inject(AGENT_MEMORY) private readonly memory: AgentMemoryRepository,
     @Inject(CALLERS) private readonly callers: Callers,
     @Inject(CLOCK) private readonly clock: () => Date,
+    @Optional() @Inject(METRICS) private readonly metrics?: Metrics,
+    @Optional() @Inject(TELEMETRY) private readonly telemetry?: ProductTelemetryRepository,
   ) {}
 
   private async caller(request: FastifyRequest): Promise<string> {
@@ -521,6 +538,18 @@ export class ProfileController {
       aestheticHint: validAuraHint,
     });
     const missing = missingRequired(updated.facts);
+    const regionVal = updated.facts.get("self.city_region")?.value;
+    this.metrics?.observeOnboardingEvent("web_ai_imported");
+    void this.telemetry?.record(
+      {
+        eventName: "web_ai_imported",
+        userId: caller,
+        region: typeof regionVal === "string" ? regionVal : null,
+        channel: "web_json_paste",
+        auraId: personalAura,
+      },
+      now,
+    );
 
     return {
       source,

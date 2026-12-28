@@ -15,7 +15,9 @@ import { resolveAdminConfig, validateApiBaseUrl } from "./config.js";
 import type { AdminConfig, AdminRuntimeOverrides } from "./config.js";
 import { el, replaceContent, svgEl } from "./dom.js";
 import {
+  ACCOUNT_STATUSES,
   ADMIN_VIEWS,
+  CURATED_PERSONAL_AURAS,
   DATE_FILTER_OPTIONS,
   NEIGHBORHOOD_BALANCE,
   PROVIDER_CATALOG,
@@ -24,16 +26,23 @@ import {
   addPartnerVenue,
   appendAuditEntry,
   applyOpsCommand,
+  auraBadgeClass,
   createEmptyLiveAdminState,
   createInitialAdminState,
   describeConfirmation,
   formatAuditLogCsv,
+  formatAuraLabel,
+  formatChannelLabel,
   formatMinorCurrency,
+  formatRegionLabel,
   formatUtcTimestamp,
   hydrateFromLiveSnapshot,
   isTerminalDateState,
+  mapWireUser,
+  mapWireVenue,
   safeVenueCategoryLabel,
   validateConfirmationGates,
+  validateLiveVenueInput,
 } from "./state.js";
 import type {
   AccountStatus,
@@ -44,6 +53,7 @@ import type {
   ReportState,
   SafeVenueCategory,
   SensitiveOpsCommand,
+  UserFilter,
 } from "./state.js";
 
 const THEME_KEY = "serendipity.admin.theme";
@@ -73,10 +83,33 @@ function isDateFilter(value: string | null): value is DateFilter {
   return value !== null && (DATE_FILTER_OPTIONS as readonly string[]).includes(value);
 }
 
+function isUserFilter(value: string | null): value is UserFilter {
+  return (
+    value === "ALL" || (value !== null && (ACCOUNT_STATUSES as readonly string[]).includes(value))
+  );
+}
+
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+}
+
+function formatAuditActor(rawOperatorId: string): string {
+  const trimmed = rawOperatorId.trim();
+  const colonIdx = trimmed.indexOf(":");
+  if (colonIdx !== -1) {
+    const prefix = trimmed.slice(0, colonIdx);
+    const rest = trimmed.slice(colonIdx + 1);
+    if (rest.startsWith("usr_") || rest.startsWith("op_") || rest.length <= 14) {
+      return `${prefix}:${rest}`;
+    }
+    return `${prefix}:${maskOperatorId(rest)}`;
+  }
+  if (trimmed.startsWith("usr_") || trimmed.startsWith("op_")) {
+    return trimmed;
+  }
+  return maskOperatorId(trimmed);
 }
 
 function dateStateBadge(status: DateState): HTMLElement {
@@ -148,6 +181,25 @@ function accountStatusBadge(status: AccountStatus): HTMLElement {
     default:
       return assertNever(status);
   }
+}
+
+function venueStatusBadge(
+  active: boolean,
+  venueStatus?: "active" | "pending" | "suspended" | "closed",
+): HTMLElement {
+  if (active || venueStatus === "active") {
+    return el("span", { className: "badge badge--ok", text: "Active" });
+  }
+  if (venueStatus === "suspended") {
+    return el("span", { className: "badge badge--danger", text: "Suspended" });
+  }
+  if (venueStatus === "closed") {
+    return el("span", { className: "badge badge--neutral", text: "Closed" });
+  }
+  if (venueStatus === "pending") {
+    return el("span", { className: "badge badge--warn", text: "Pending" });
+  }
+  return el("span", { className: "badge badge--neutral", text: "Inactive" });
 }
 
 function safeStorage(kind: "local" | "session"): StorageLike | null {
@@ -224,6 +276,7 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
   let pendingUpdateOnVisibilityReturn = false;
   let pendingCommand: SensitiveOpsCommand | null = null;
   let confirmInFlight = false;
+  let venueCreateInFlight = false;
   let probeInFlight = false;
   let activeSyncPromise: Promise<void> | null = null;
   let queuedResync = false;
@@ -338,7 +391,7 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
         }
       }
       if (addVenueBtn !== null) {
-        addVenueBtn.hidden = !isDevPreview;
+        addVenueBtn.hidden = false;
       }
       if (refreshBtn instanceof HTMLButtonElement) {
         refreshBtn.hidden = isDevPreview;
@@ -399,8 +452,29 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
 
   function renderOverview(): void {
     const live = state.liveOverview;
-    const kpiGrid = document.getElementById("kpi-grid");
+    const analytics = state.liveAnalytics;
+    const isDevPreview = session?.mode === "dev_preview";
 
+    const windowLabel = document.getElementById("analytics-window-label");
+    if (windowLabel !== null) {
+      if (analytics !== null) {
+        windowLabel.textContent = `First-party zero-PII product telemetry & live PostgreSQL counts (${String(analytics.window_days)}-day window · synced ${formatUtcTimestamp(analytics.generated_at)})`;
+      } else if (isDevPreview) {
+        windowLabel.textContent =
+          "Offline loopback preview telemetry (US_SV & US_SF sample baseline)";
+      } else {
+        windowLabel.textContent = `First-party zero-PII product telemetry & live PostgreSQL counts (${String(state.analyticsDays)}-day window)`;
+      }
+    }
+
+    document
+      .querySelectorAll<HTMLButtonElement>("#analytics-window-pills .pill")
+      .forEach((pill) => {
+        const pillDays = Number(pill.getAttribute("data-days"));
+        pill.classList.toggle("is-active", pillDays === state.analyticsDays);
+      });
+
+    const kpiGrid = document.getElementById("kpi-grid");
     if (kpiGrid !== null) {
       const kpis =
         live !== null
@@ -456,8 +530,12 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
               ).length;
               const activeVenues = state.venues.filter((v) => v.active).length;
               return [
-                { label: "Verified Members", value: "1,284", delta: "+18% vs prior 7d" },
-                { label: "Voice Interviews (7d)", value: "412", delta: "94% completion" },
+                { label: "Verified Members", value: "1,284", delta: "US_SV & US_SF corridors" },
+                {
+                  label: "1-Line AI Connects (7d)",
+                  value: "412",
+                  delta: "94% onboarding completion",
+                },
                 {
                   label: "Active Dates Pipeline",
                   value: String(activeDates),
@@ -466,7 +544,7 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
                 {
                   label: "Active Partner Venues",
                   value: String(activeVenues),
-                  delta: `${String(state.venues.length)} onboarded`,
+                  delta: `${String(state.venues.length)} verified public spaces`,
                 },
                 { label: "Weekly AA GMV (USD)", value: "$9,840", delta: "0 chargebacks" },
                 {
@@ -489,78 +567,343 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
       );
     }
 
-    const chart = document.getElementById("weekly-chart");
-    if (chart !== null) {
-      const series: readonly { readonly day: string; readonly dates: number }[] =
-        live !== null
-          ? [
-              { day: "INV", dates: live.dates_by_state["INVITED"] ?? 0 },
-              { day: "PAY", dates: live.dates_by_state["PAYMENT_PENDING"] ?? 0 },
-              { day: "CNF", dates: live.dates_by_state["CONFIRMED"] ?? 0 },
-              { day: "CHK", dates: live.dates_by_state["CHECKIN_PARTIAL"] ?? 0 },
-              { day: "REV", dates: live.dates_by_state["REVEALED"] ?? 0 },
-              { day: "HLD", dates: live.dates_by_state["SAFETY_HOLD"] ?? 0 },
-              { day: "RFD", dates: live.dates_by_state["CANCELLED_REFUND_PENDING"] ?? 0 },
-            ]
-          : WEEKLY_DATES_SERIES;
+    // 1. AI Onboarding & Date Conversion Funnel
+    const funnelList = document.getElementById("funnel-list");
+    if (funnelList !== null) {
+      const funnel =
+        analytics?.funnel ??
+        (isDevPreview
+          ? {
+              skill_md_fetched: 640,
+              pair_codes_created: 482,
+              onboarding_completed: 412,
+              match_ready_users: 376,
+              dates_arranged: 148,
+              dates_checked_in: 132,
+              mutual_connections: 94,
+              contacts_swapped: 81,
+            }
+          : {
+              skill_md_fetched: 0,
+              pair_codes_created: 0,
+              onboarding_completed: 0,
+              match_ready_users: live?.users.active ?? 0,
+              dates_arranged: live?.active_dates_total ?? 0,
+              dates_checked_in: live?.dates_by_state["BOTH_CHECKED_IN"] ?? 0,
+              mutual_connections: live?.dates_by_state["REVEALED"] ?? 0,
+              contacts_swapped: 0,
+            });
 
-      const maxVal = Math.max(...series.map((d) => d.dates), 1);
-      const trackHeight = 120;
+      const stages: readonly { readonly label: string; readonly count: number }[] = [
+        { label: "1. Skill.md Fetched", count: funnel.skill_md_fetched },
+        { label: "2. Pair Codes Created", count: funnel.pair_codes_created },
+        { label: "3. Onboarding Completed", count: funnel.onboarding_completed },
+        { label: "4. Match-Ready Users", count: funnel.match_ready_users },
+        { label: "5. Dates Arranged", count: funnel.dates_arranged },
+        { label: "6. Dates Checked In", count: funnel.dates_checked_in },
+        { label: "7. Mutual Connections", count: funnel.mutual_connections },
+        { label: "8. Contacts Swapped", count: funnel.contacts_swapped },
+      ];
+
+      const maxStageCount = Math.max(...stages.map((s) => s.count), 1);
+      const topAnchor = funnel.skill_md_fetched > 0 ? funnel.skill_md_fetched : maxStageCount;
+
       replaceContent(
-        chart,
-        series.map((d) => {
-          const fillHeight =
-            d.dates === 0 ? 3 : Math.max(6, Math.round((d.dates / maxVal) * trackHeight));
-          const fillY = trackHeight - fillHeight;
-          const svg = svgEl(
-            "svg",
-            {
-              class: "bar-svg",
-              viewBox: `0 0 32 ${String(trackHeight)}`,
-              "aria-hidden": "true",
-            },
-            [
-              svgEl("rect", {
-                class: "bar-track-rect",
-                x: "2",
-                y: "0",
-                width: "28",
-                height: String(trackHeight),
-                rx: "10",
-              }),
-              svgEl("rect", {
-                class: "bar-fill-rect",
-                x: "2",
-                y: String(fillY),
-                width: "28",
-                height: String(fillHeight),
-                rx: "10",
-              }),
-            ],
+        funnelList,
+        stages.map((stage) => {
+          const barPct = Math.min(
+            100,
+            Math.max(0, Math.round((stage.count / maxStageCount) * 100)),
           );
-          return el("div", { className: "bar-col" }, [
-            el("span", { className: "bar-val", text: String(d.dates) }),
-            svg,
-            el("span", { className: "bar-day", text: d.day }),
+          const convPct =
+            stage.count === 0 ? 0 : Math.min(100, Math.round((stage.count / topAnchor) * 100));
+          return el("div", { className: "funnel-row" }, [
+            el("div", { className: "funnel-meta" }, [
+              el("span", { text: stage.label }),
+              el("div", { className: "funnel-stats" }, [
+                el("span", { className: "funnel-count", text: String(stage.count) }),
+                el("span", { className: "muted", text: `${String(convPct)}%` }),
+              ]),
+            ]),
+            el("progress", {
+              className: "hood-progress",
+              attrs: {
+                max: "100",
+                value: String(barPct),
+                "aria-label": `${stage.label}: ${String(stage.count)} (${String(convPct)}%)`,
+              },
+            }),
           ]);
         }),
+      );
+    }
+
+    // 2. Channel & Curated Personal Aura Distribution
+    const channelList = document.getElementById("channel-list");
+    if (channelList !== null) {
+      const channels =
+        analytics?.channels ??
+        (isDevPreview
+          ? { agent_pair: 198, agent_register: 114, web_json_paste: 72, claim_code: 28 }
+          : { agent_pair: 0, agent_register: 0, web_json_paste: 0, claim_code: 0 });
+      const totalCh = Math.max(
+        channels.agent_pair +
+          channels.agent_register +
+          channels.web_json_paste +
+          channels.claim_code,
+        1,
+      );
+      const channelEntries = [
+        { key: "agent_pair", count: channels.agent_pair },
+        { key: "agent_register", count: channels.agent_register },
+        { key: "web_json_paste", count: channels.web_json_paste },
+        { key: "claim_code", count: channels.claim_code },
+      ];
+      replaceContent(
+        channelList,
+        channelEntries.map((item) => {
+          const sharePct = item.count === 0 ? 0 : Math.round((item.count / totalCh) * 100);
+          return el("div", { className: "channel-tile" }, [
+            el("span", { className: "muted", text: formatChannelLabel(item.key) }),
+            el("strong", { text: String(item.count) }),
+            el("span", { className: "muted", text: `${String(sharePct)}% of onboardings` }),
+          ]);
+        }),
+      );
+    }
+
+    const auraList = document.getElementById("aura-list");
+    if (auraList !== null) {
+      const auras =
+        analytics !== null && analytics.auras.length > 0
+          ? analytics.auras
+          : isDevPreview
+            ? CURATED_PERSONAL_AURAS.map((auraId, idx) => ({
+                aura_id: auraId,
+                count: 68 - idx * 6,
+              }))
+            : CURATED_PERSONAL_AURAS.map((auraId) => ({
+                aura_id: auraId,
+                count: 0,
+              }));
+
+      replaceContent(
+        auraList,
+        auras.map((a) =>
+          el("span", {
+            className: auraBadgeClass(a.aura_id),
+            text: `${formatAuraLabel(a.aura_id)} · ${String(a.count)}`,
+          }),
+        ),
+      );
+    }
+
+    // 3. 7-Day Daily Series Bar Chart
+    const chart = document.getElementById("weekly-chart");
+    if (chart !== null) {
+      if (analytics !== null && analytics.daily_series.length > 0) {
+        const dailyPoints = analytics.daily_series.slice(-7);
+        const maxVal = Math.max(
+          ...dailyPoints.flatMap((p) => [p.onboarded, p.dates_arranged, p.checked_in, p.mutuals]),
+          1,
+        );
+        const trackHeight = 120;
+        const barSlot = (val: number, x: number, fillClass: string): SVGElement[] => {
+          const h = val === 0 ? 3 : Math.max(6, Math.round((val / maxVal) * trackHeight));
+          const y = trackHeight - h;
+          return [
+            svgEl("rect", {
+              class: "bar-track-rect",
+              x: String(x),
+              y: "0",
+              width: "8",
+              height: String(trackHeight),
+              rx: "3",
+            }),
+            svgEl("rect", {
+              class: fillClass,
+              x: String(x),
+              y: String(y),
+              width: "8",
+              height: String(h),
+              rx: "3",
+            }),
+          ];
+        };
+
+        replaceContent(
+          chart,
+          dailyPoints.map((point) => {
+            const shortDate = point.date.length >= 10 ? point.date.slice(5, 10) : point.date;
+            const svg = svgEl(
+              "svg",
+              {
+                class: "bar-svg",
+                viewBox: `0 0 40 ${String(trackHeight)}`,
+                "aria-hidden": "true",
+              },
+              [
+                ...barSlot(point.onboarded, 1, "bar-fill-onboarded"),
+                ...barSlot(point.dates_arranged, 11, "bar-fill-arranged"),
+                ...barSlot(point.checked_in, 21, "bar-fill-checkedin"),
+                ...barSlot(point.mutuals, 31, "bar-fill-mutuals"),
+              ],
+            );
+            return el(
+              "div",
+              {
+                className: "bar-col",
+                attrs: {
+                  title: `${point.date}: ${String(point.onboarded)} onboarded, ${String(point.dates_arranged)} arranged, ${String(point.checked_in)} checked in, ${String(point.mutuals)} mutuals`,
+                },
+              },
+              [
+                el("span", {
+                  className: "bar-val",
+                  text: `${String(point.onboarded)}/${String(point.dates_arranged)}`,
+                }),
+                svg,
+                el("span", { className: "bar-day", text: shortDate }),
+              ],
+            );
+          }),
+        );
+      } else {
+        const series: readonly { readonly day: string; readonly dates: number }[] =
+          live !== null
+            ? [
+                { day: "INV", dates: live.dates_by_state["INVITED"] ?? 0 },
+                { day: "PAY", dates: live.dates_by_state["PAYMENT_PENDING"] ?? 0 },
+                { day: "CNF", dates: live.dates_by_state["CONFIRMED"] ?? 0 },
+                { day: "CHK", dates: live.dates_by_state["CHECKIN_PARTIAL"] ?? 0 },
+                { day: "REV", dates: live.dates_by_state["REVEALED"] ?? 0 },
+                { day: "HLD", dates: live.dates_by_state["SAFETY_HOLD"] ?? 0 },
+                { day: "RFD", dates: live.dates_by_state["CANCELLED_REFUND_PENDING"] ?? 0 },
+              ]
+            : WEEKLY_DATES_SERIES;
+
+        const maxVal = Math.max(...series.map((d) => d.dates), 1);
+        const trackHeight = 120;
+        replaceContent(
+          chart,
+          series.map((d) => {
+            const fillHeight =
+              d.dates === 0 ? 3 : Math.max(6, Math.round((d.dates / maxVal) * trackHeight));
+            const fillY = trackHeight - fillHeight;
+            const svg = svgEl(
+              "svg",
+              {
+                class: "bar-svg",
+                viewBox: `0 0 32 ${String(trackHeight)}`,
+                "aria-hidden": "true",
+              },
+              [
+                svgEl("rect", {
+                  class: "bar-track-rect",
+                  x: "2",
+                  y: "0",
+                  width: "28",
+                  height: String(trackHeight),
+                  rx: "10",
+                }),
+                svgEl("rect", {
+                  class: "bar-fill-rect",
+                  x: "2",
+                  y: String(fillY),
+                  width: "28",
+                  height: String(fillHeight),
+                  rx: "10",
+                }),
+              ],
+            );
+            return el("div", { className: "bar-col" }, [
+              el("span", { className: "bar-val", text: String(d.dates) }),
+              svg,
+              el("span", { className: "bar-day", text: d.day }),
+            ]);
+          }),
+        );
+      }
+    }
+
+    // 4. US_SV / US_SF Corridors & Neighborhood Supply/Demand
+    const corridorList = document.getElementById("corridor-list");
+    if (corridorList !== null) {
+      const corridors =
+        analytics !== null && analytics.corridors.length > 0
+          ? analytics.corridors
+          : isDevPreview
+            ? [
+                {
+                  region: "US_SV",
+                  active_users: 218,
+                  match_ready_users: 194,
+                  active_venues: 8,
+                  active_dates: 27,
+                },
+                {
+                  region: "US_SF",
+                  active_users: 194,
+                  match_ready_users: 182,
+                  active_venues: 8,
+                  active_dates: 31,
+                },
+              ]
+            : [];
+
+      replaceContent(
+        corridorList,
+        corridors.map((c) =>
+          el("div", { className: "corridor-tile" }, [
+            el("div", { className: "corridor-head" }, [
+              el("strong", { text: formatRegionLabel(c.region) }),
+              el("span", {
+                className: "badge badge--accent",
+                text: `${String(c.active_dates)} active dates`,
+              }),
+            ]),
+            el("div", { className: "corridor-metrics" }, [
+              el("span", { text: `${String(c.active_users)} active members` }),
+              el("span", { text: `${String(c.match_ready_users)} match-ready` }),
+              el("span", { text: `${String(c.active_venues)} verified venues` }),
+            ]),
+          ]),
+        ),
       );
     }
 
     const hoodList = document.getElementById("hood-list");
     if (hoodList !== null) {
       const balanceRows =
-        live !== null && state.venues.length > 0
-          ? state.venues.slice(0, 5).map((v) => {
-              const count = v.scheduledDatesCount ?? 0;
-              const pct = Math.min(100, Math.max(12, count * 20));
-              return {
-                name: `${v.name} (${v.hood})`,
-                pct,
-                count: `${String(count)} scheduled · ${v.active ? "active" : "inactive"}`,
-              };
-            })
-          : NEIGHBORHOOD_BALANCE;
+        analytics !== null && analytics.neighborhoods.length > 0
+          ? (() => {
+              const maxActive = Math.max(
+                ...analytics.neighborhoods.map((n) => n.active_dates + n.venues_count),
+                1,
+              );
+              return analytics.neighborhoods.slice(0, 6).map((n) => {
+                const pct = Math.min(
+                  100,
+                  Math.max(10, Math.round(((n.active_dates + n.venues_count) / maxActive) * 100)),
+                );
+                return {
+                  name: `${n.neighborhood} · ${n.region}`,
+                  pct,
+                  count: `${String(n.venues_count)} venue(s) · ${String(n.active_dates)} active date(s)`,
+                };
+              });
+            })()
+          : live !== null && state.venues.length > 0
+            ? state.venues.slice(0, 5).map((v) => {
+                const count = v.scheduledDatesCount ?? 0;
+                const pct = Math.min(100, Math.max(12, count * 20));
+                return {
+                  name: `${v.name} (${v.hood})`,
+                  pct,
+                  count: `${String(count)} scheduled · ${v.active ? "active" : "inactive"}`,
+                };
+              })
+            : NEIGHBORHOOD_BALANCE;
 
       replaceContent(
         hoodList,
@@ -705,7 +1048,7 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
           ...(state.search !== "" || state.dateFilter !== "ALL"
             ? [
                 renderClearFiltersButton("Reset Filters", () => {
-                  resetSearchAndDateFilter();
+                  resetSearchAndFilters();
                 }),
               ]
             : []),
@@ -722,15 +1065,28 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
     const emptyBox = document.getElementById("venues-empty");
     if (grid === null) return;
 
-    const isLiveMode = session?.mode !== "dev_preview";
     const list = state.venues.filter((v) =>
-      matchesSearch(`${v.id} ${v.name} ${v.hood} ${v.packageName} ${v.dietary.join(" ")}`),
+      matchesSearch(
+        `${v.id} ${v.name} ${v.hood} ${v.region ?? ""} ${v.address ?? ""} ${v.packageName} ${v.dietary.join(" ")}`,
+      ),
     );
 
     replaceContent(
       grid,
-      list.map((v) =>
-        el("article", { className: "venue-card glass" }, [
+      list.map((v) => {
+        const footerActions: HTMLElement[] = [
+          makeCommandButton(
+            v.active ? "Suspend Venue" : "Activate Venue",
+            v.active ? "btn btn--ghost btn--sm" : "btn btn--primary btn--sm",
+            {
+              kind: "venue_status",
+              venueId: v.id,
+              nextStatus: v.active ? "suspended" : "active",
+            },
+          ),
+        ];
+
+        return el("article", { className: "venue-card glass" }, [
           el("div", { className: "venue-top" }, [
             el("div", undefined, [
               el("div", { className: "venue-name", text: v.name }),
@@ -756,22 +1112,11 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
             ...v.dietary.map((tag) => el("span", { className: "badge badge--neutral", text: tag })),
           ]),
           el("div", { className: "venue-footer" }, [
-            v.active
-              ? el("span", { className: "badge badge--ok", text: "Active" })
-              : el("span", { className: "badge badge--neutral", text: "Inactive" }),
-            isLiveMode
-              ? el("span", { className: "muted", text: v.id })
-              : makeCommandButton(
-                  v.active ? "Pause Venue" : "Activate Venue",
-                  "btn btn--ghost btn--sm",
-                  {
-                    kind: "venue_toggle",
-                    venueId: v.id,
-                  },
-                ),
+            venueStatusBadge(v.active, v.venueStatus),
+            el("div", { className: "actions-cell" }, footerActions),
           ]),
-        ]),
-      ),
+        ]);
+      }),
     );
 
     if (emptyBox !== null) {
@@ -786,7 +1131,7 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
           ...(state.search !== ""
             ? [
                 renderClearFiltersButton("Clear Search", () => {
-                  resetSearchAndDateFilter();
+                  resetSearchAndFilters();
                 }),
               ]
             : []),
@@ -880,7 +1225,7 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
           ...(state.search !== ""
             ? [
                 renderClearFiltersButton("Clear Search", () => {
-                  resetSearchAndDateFilter();
+                  resetSearchAndFilters();
                 }),
               ]
             : []),
@@ -897,62 +1242,101 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
     const emptyBox = document.getElementById("users-empty");
     if (tbody === null) return;
 
-    const isLiveMode = session?.mode !== "dev_preview";
-    const list = state.users.filter((u) =>
-      matchesSearch(`${u.id} ${u.maskedPhone} ${u.accountStatus} ${u.note}`),
+    const list = state.users.filter(
+      (u) =>
+        (state.userFilter === "ALL" || u.accountStatus === state.userFilter) &&
+        matchesSearch(
+          `${u.id} ${u.userRef} ${u.region} ${u.onboardingChannel} ${u.personalAura ?? ""} ${u.accountStatus} ${u.note}`,
+        ),
     );
 
     replaceContent(
       tbody,
       list.map((u) => {
         const actions: HTMLElement[] = [];
-        if (isLiveMode) {
+        if (u.accountStatus === "active") {
           actions.push(
-            el("span", {
-              className: "muted",
-              text: "Managed via Safety Queue",
+            makeCommandButton("Pause", "btn btn--ghost btn--sm", {
+              kind: "user_status",
+              userId: u.id,
+              nextStatus: "paused",
+            }),
+            makeCommandButton("Suspend", "btn btn--danger btn--sm", {
+              kind: "user_status",
+              userId: u.id,
+              nextStatus: "suspended",
+            }),
+          );
+        } else if (u.accountStatus === "paused") {
+          actions.push(
+            makeCommandButton("Reactivate", "btn btn--primary btn--sm", {
+              kind: "user_status",
+              userId: u.id,
+              nextStatus: "active",
+            }),
+            makeCommandButton("Suspend", "btn btn--danger btn--sm", {
+              kind: "user_status",
+              userId: u.id,
+              nextStatus: "suspended",
+            }),
+          );
+        } else if (u.accountStatus === "suspended") {
+          actions.push(
+            makeCommandButton("Reactivate", "btn btn--primary btn--sm", {
+              kind: "user_status",
+              userId: u.id,
+              nextStatus: "active",
+            }),
+          );
+        } else if (u.accountStatus === "pending") {
+          actions.push(
+            makeCommandButton("Reactivate", "btn btn--ghost btn--sm", {
+              kind: "user_status",
+              userId: u.id,
+              nextStatus: "active",
+            }),
+            makeCommandButton("Suspend", "btn btn--danger btn--sm", {
+              kind: "user_status",
+              userId: u.id,
+              nextStatus: "suspended",
             }),
           );
         } else {
-          if (u.accountStatus === "active") {
-            actions.push(
-              makeCommandButton("Pause Matching", "btn btn--ghost btn--sm", {
-                kind: "user_status",
-                userId: u.id,
-                nextStatus: "paused",
-              }),
-            );
-          } else if (u.accountStatus === "paused" || u.accountStatus === "suspended") {
-            actions.push(
-              makeCommandButton("Restore Active", "btn btn--ghost btn--sm", {
-                kind: "user_status",
-                userId: u.id,
-                nextStatus: "active",
-              }),
-            );
-          }
-          if (u.accountStatus !== "suspended" && u.accountStatus !== "deleted") {
-            actions.push(
-              makeCommandButton("Suspend", "btn btn--danger btn--sm", {
-                kind: "user_status",
-                userId: u.id,
-                nextStatus: "suspended",
-              }),
-            );
-          }
+          actions.push(el("span", { className: "muted", text: "Deleted" }));
         }
+
+        const readinessBadges: HTMLElement[] = [
+          u.kycVerified
+            ? el("span", { className: "badge badge--ok", text: "18+ Verified" })
+            : el("span", { className: "badge badge--warn", text: "18+ Pending" }),
+          u.matchReady
+            ? el("span", { className: "badge badge--ok", text: "Match Ready" })
+            : el("span", { className: "badge badge--neutral", text: "Match Hold" }),
+        ];
 
         return el("tr", undefined, [
           el("td", undefined, [
-            el("strong", { text: u.id }),
-            u.note !== "" ? el("span", { className: "badge badge--accent", text: u.note }) : null,
+            el("div", { className: "cell-stack" }, [
+              el("strong", { className: "mono-ref", text: u.userRef }),
+              u.createdAtIso !== null
+                ? el("span", { className: "muted", text: formatUtcTimestamp(u.createdAtIso) })
+                : null,
+              u.note !== "" ? el("span", { className: "badge badge--accent", text: u.note }) : null,
+            ]),
           ]),
-          el("td", { text: u.maskedPhone }),
           el("td", undefined, [
-            u.kycVerified
-              ? el("span", { className: "badge badge--ok", text: "VERIFIED (18+)" })
-              : el("span", { className: "badge badge--warn", text: "PENDING" }),
+            el("div", { className: "cell-stack" }, [
+              el("span", { className: "badge badge--accent", text: u.region }),
+              el("span", { className: "muted", text: formatChannelLabel(u.onboardingChannel) }),
+            ]),
           ]),
+          el("td", undefined, [
+            el("span", {
+              className: auraBadgeClass(u.personalAura),
+              text: formatAuraLabel(u.personalAura),
+            }),
+          ]),
+          el("td", undefined, [el("div", { className: "tag-row" }, readinessBadges)]),
           el("td", undefined, [accountStatusBadge(u.accountStatus)]),
           el("td", { text: String(u.completedDates) }),
           el("td", undefined, [el("div", { className: "actions-cell" }, actions)]),
@@ -966,13 +1350,13 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
         replaceContent(emptyBox, [
           el("span", {
             text: state.loadingLive
-              ? "Loading pseudonymous member references…"
-              : "No pseudonymous member references in active dates or reports yet.",
+              ? "Loading pseudonymous member directory from /v1/admin/users…"
+              : "No pseudonymous member records match the active filter or search query.",
           }),
-          ...(state.search !== ""
+          ...(state.search !== "" || state.userFilter !== "ALL"
             ? [
-                renderClearFiltersButton("Clear Search", () => {
-                  resetSearchAndDateFilter();
+                renderClearFiltersButton("Reset Filters", () => {
+                  resetSearchAndFilters();
                 }),
               ]
             : []),
@@ -1026,16 +1410,21 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
 
     const auditTbody = document.getElementById("audit-tbody");
     const auditEmpty = document.getElementById("audit-empty");
+    const visibleAudit = state.auditLog.filter((entry) =>
+      matchesSearch(
+        `${entry.id} ${entry.operatorId} ${entry.action} ${entry.targetId} ${entry.summary} ${entry.reason} ${entry.traceId ?? ""}`,
+      ),
+    );
     if (auditTbody !== null) {
       replaceContent(
         auditTbody,
-        state.auditLog.map((entry) =>
+        visibleAudit.map((entry) =>
           el("tr", undefined, [
-            el("td", undefined, [el("strong", { text: entry.id })]),
-            el("td", { text: entry.timestampIso }),
-            el("td", { text: maskOperatorId(entry.operatorId) }),
+            el("td", undefined, [el("strong", { className: "mono-ref", text: entry.id })]),
+            el("td", { text: formatUtcTimestamp(entry.timestampIso) }),
+            el("td", { text: formatAuditActor(entry.operatorId) }),
             el("td", { text: entry.action }),
-            el("td", { text: entry.targetId }),
+            el("td", { className: "mono-ref", text: entry.targetId }),
             el("td", {
               text:
                 entry.traceId !== undefined
@@ -1048,7 +1437,7 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
       );
     }
     if (auditEmpty !== null) {
-      auditEmpty.hidden = state.auditLog.length > 0;
+      auditEmpty.hidden = visibleAudit.length > 0;
     }
   }
 
@@ -1056,6 +1445,7 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
     const datesBadge = document.getElementById("badge-dates");
     const venuesBadge = document.getElementById("badge-venues");
     const safetyBadge = document.getElementById("badge-safety");
+    const usersBadge = document.getElementById("badge-users");
     const auditBadge = document.getElementById("badge-audit");
     if (datesBadge !== null) datesBadge.textContent = String(state.dates.length);
     if (venuesBadge !== null) venuesBadge.textContent = String(state.venues.length);
@@ -1066,6 +1456,7 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
           : state.safety.filter((s) => s.status === "open").length;
       safetyBadge.textContent = String(openCount);
     }
+    if (usersBadge !== null) usersBadge.textContent = String(state.users.length);
     if (auditBadge !== null) auditBadge.textContent = String(state.auditLog.length);
   }
 
@@ -1098,8 +1489,8 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
     });
   }
 
-  function resetSearchAndDateFilter(): void {
-    state = { ...state, search: "", dateFilter: "ALL" };
+  function resetSearchAndFilters(): void {
+    state = { ...state, search: "", dateFilter: "ALL", userFilter: "ALL" };
     const searchInput = document.getElementById("global-search");
     if (searchInput instanceof HTMLInputElement) {
       searchInput.value = "";
@@ -1107,8 +1498,11 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
     document.querySelectorAll<HTMLButtonElement>("#date-filters .pill").forEach((pill) => {
       pill.classList.toggle("is-active", pill.getAttribute("data-status") === "ALL");
     });
+    document.querySelectorAll<HTMLButtonElement>("#user-filters .pill").forEach((pill) => {
+      pill.classList.toggle("is-active", pill.getAttribute("data-user-status") === "ALL");
+    });
     renderAll();
-    announceForScreenReader("Cleared search and date filters.");
+    announceForScreenReader("Cleared search and table filters.");
   }
 
   function makeCommandButton(
@@ -1258,7 +1652,7 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
     }
 
     try {
-      const snapshot = await apiClient.fetchDashboardSnapshot();
+      const snapshot = await apiClient.fetchDashboardSnapshot(state.analyticsDays);
       // Never overwrite state if a newer mutation landed while this fetch was in flight.
       if (epochAtStart === mutationEpoch) {
         state = hydrateFromLiveSnapshot(state, snapshot);
@@ -1634,7 +2028,7 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
     const trimmedReason = gate.trimmedReason;
     const nowIso = new Date().toISOString();
 
-    // Live RBAC backend mutations for Safety Reports and Date Force-Majeure Refunds
+    // Live RBAC backend mutations against /v1/admin/*
     if (session.mode !== "dev_preview") {
       if (command.kind === "safety_decision") {
         try {
@@ -1719,6 +2113,85 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
           };
         }
       }
+
+      if (command.kind === "user_status") {
+        try {
+          const res = await apiClient.updateUserStatus(command.userId, {
+            status: command.nextStatus,
+            reason: trimmedReason,
+          });
+          mutationEpoch += 1;
+          const updatedUser = mapWireUser(res.user);
+          state = {
+            ...appendAuditEntry(state, {
+              timestampIso: nowIso,
+              operatorId: res.operator_id,
+              action: "admin.user.status_changed",
+              targetId: `user:${res.user.user_ref}`,
+              summary: `status:${res.user.status}`,
+              reason: trimmedReason,
+              ...(res.trace_id !== undefined ? { traceId: res.trace_id } : {}),
+            }),
+            users: state.users.map((u) => (u.id === command.userId ? updatedUser : u)),
+          };
+          await refreshLiveDashboard(false);
+          return {
+            ok: true,
+            toast: `Member ${res.user.user_ref} status updated to ${res.user.status}.`,
+          };
+        } catch (error: unknown) {
+          return {
+            ok: false,
+            error:
+              error instanceof AdminApiError
+                ? error.message
+                : "Failed to update member status via API.",
+          };
+        }
+      }
+
+      if (command.kind === "venue_status" || command.kind === "venue_toggle") {
+        const existingVenue = state.venues.find((v) => v.id === command.venueId);
+        const nextStatus: "active" | "suspended" | "closed" =
+          command.kind === "venue_status"
+            ? command.nextStatus
+            : existingVenue?.active === true
+              ? "suspended"
+              : "active";
+        try {
+          const res = await apiClient.updateVenueStatus(command.venueId, {
+            status: nextStatus,
+            reason: trimmedReason,
+          });
+          mutationEpoch += 1;
+          const updatedVenue = mapWireVenue(res.venue);
+          state = {
+            ...appendAuditEntry(state, {
+              timestampIso: nowIso,
+              operatorId: res.operator_id,
+              action: "admin.venue.status_changed",
+              targetId: `venue:${res.venue.id}`,
+              summary: `${res.venue.name} -> ${res.venue.status}`,
+              reason: trimmedReason,
+              ...(res.trace_id !== undefined ? { traceId: res.trace_id } : {}),
+            }),
+            venues: state.venues.map((v) => (v.id === command.venueId ? updatedVenue : v)),
+          };
+          await refreshLiveDashboard(false);
+          return {
+            ok: true,
+            toast: `Venue ${res.venue.name} status updated to ${res.venue.status}.`,
+          };
+        } catch (error: unknown) {
+          return {
+            ok: false,
+            error:
+              error instanceof AdminApiError
+                ? error.message
+                : "Failed to update partner venue status via API.",
+          };
+        }
+      }
     }
 
     // Local staged feature switches or loopback offline demo transitions
@@ -1772,6 +2245,7 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
         renderVenues();
         renderSafety();
         renderUsers();
+        renderSystemAndAudit();
       });
     }
 
@@ -1781,6 +2255,21 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
     document.getElementById("auto-refresh-toggle")?.addEventListener("click", () => {
       toggleAutoRefresh();
     });
+
+    document
+      .querySelectorAll<HTMLButtonElement>("#analytics-window-pills .pill")
+      .forEach((pill) => {
+        pill.addEventListener("click", () => {
+          const parsedDays = Number(pill.getAttribute("data-days"));
+          if (!Number.isFinite(parsedDays) || parsedDays < 1 || parsedDays > 30) return;
+          state = { ...state, analyticsDays: parsedDays };
+          renderOverview();
+          if (isLiveSession()) {
+            void refreshLiveDashboard(false);
+          }
+          announceForScreenReader(`Selected ${String(parsedDays)}-day analytics window.`);
+        });
+      });
 
     document.querySelectorAll<HTMLButtonElement>("#date-filters .pill").forEach((pill) => {
       pill.addEventListener("click", () => {
@@ -1795,11 +2284,25 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
       });
     });
 
-    // Add Venue Modal (loopback dev preview)
+    document.querySelectorAll<HTMLButtonElement>("#user-filters .pill").forEach((pill) => {
+      pill.addEventListener("click", () => {
+        const rawStatus = pill.getAttribute("data-user-status");
+        const nextFilter: UserFilter = isUserFilter(rawStatus) ? rawStatus : "ALL";
+        state = { ...state, userFilter: nextFilter };
+        document.querySelectorAll<HTMLButtonElement>("#user-filters .pill").forEach((p) => {
+          p.classList.toggle("is-active", p === pill);
+        });
+        renderUsers();
+        announceForScreenReader(`Filtered users by ${nextFilter}`);
+      });
+    });
+
+    // Add Partner Venue Modal (live POST /v1/admin/venues + loopback dev preview)
     const venueModal = document.getElementById("venue-modal");
     const openVenueBtn = document.getElementById("open-venue-modal");
     const venueError = document.getElementById("venue-form-error");
     const closeVenueModal = (): void => {
+      venueCreateInFlight = false;
       if (venueModal !== null) venueModal.hidden = true;
       if (venueError !== null) {
         venueError.textContent = "";
@@ -1826,25 +2329,112 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
     if (venueForm instanceof HTMLFormElement) {
       venueForm.addEventListener("submit", (event) => {
         event.preventDefault();
-        if (session === null) return;
+        if (session === null || venueCreateInFlight) return;
+        const regionElInput = document.getElementById("venue-region");
         const nameEl = document.getElementById("venue-name");
         const hoodEl = document.getElementById("venue-hood");
+        const addressEl = document.getElementById("venue-address");
+        const latEl = document.getElementById("venue-lat");
+        const lngEl = document.getElementById("venue-lng");
         const catEl = document.getElementById("venue-category");
         const curEl = document.getElementById("venue-currency");
         const priceEl = document.getElementById("venue-price");
         const pkgEl = document.getElementById("venue-pkg");
         const dietEl = document.getElementById("venue-diet");
+        const reasonEl = document.getElementById("venue-reason");
+        const submitBtn = document.getElementById("venue-submit-btn");
+
+        const rawRegion =
+          regionElInput instanceof HTMLSelectElement ? regionElInput.value : "US_SV";
+        const rawName = nameEl instanceof HTMLInputElement ? nameEl.value : "";
+        const rawHood = hoodEl instanceof HTMLInputElement ? hoodEl.value : "";
+        const rawAddress = addressEl instanceof HTMLInputElement ? addressEl.value : "";
+        const rawLat = latEl instanceof HTMLInputElement ? Number(latEl.value) : 37.4448;
+        const rawLng = lngEl instanceof HTMLInputElement ? Number(lngEl.value) : -122.1617;
+        const rawCat = catEl instanceof HTMLSelectElement ? catEl.value : "public_cafe";
+        const rawCurrency = curEl instanceof HTMLSelectElement ? curEl.value : "USD";
+        const rawPrice = priceEl instanceof HTMLInputElement ? Number(priceEl.value) : Number.NaN;
+        const rawPkg = pkgEl instanceof HTMLInputElement ? pkgEl.value : "";
+        const rawDiet = dietEl instanceof HTMLInputElement ? dietEl.value : "";
+        const rawReason = reasonEl instanceof HTMLInputElement ? reasonEl.value : "";
+
+        if (session.mode !== "dev_preview") {
+          const validated = validateLiveVenueInput({
+            name: rawName,
+            region: rawRegion,
+            neighborhood: rawHood,
+            address: rawAddress,
+            category: rawCat,
+            latitude: rawLat,
+            longitude: rawLng,
+            priceMajor: rawPrice,
+            currency: rawCurrency,
+            dietaryRaw: rawDiet,
+            reason: rawReason,
+          });
+          if (!validated.ok) {
+            if (venueError !== null) {
+              venueError.textContent = validated.error;
+              venueError.hidden = false;
+            }
+            return;
+          }
+
+          venueCreateInFlight = true;
+          if (submitBtn instanceof HTMLButtonElement) submitBtn.disabled = true;
+
+          void (async (): Promise<void> => {
+            try {
+              const res = await apiClient.createVenue(validated.payload);
+              mutationEpoch += 1;
+              const createdVenue = mapWireVenue(res.venue);
+              state = {
+                ...appendAuditEntry(state, {
+                  timestampIso: new Date().toISOString(),
+                  operatorId: res.operator_id,
+                  action: "admin.venue.created",
+                  targetId: `venue:${res.venue.id}`,
+                  summary: `${res.venue.name} (${res.venue.region})`,
+                  reason: validated.payload.reason,
+                  ...(res.trace_id !== undefined ? { traceId: res.trace_id } : {}),
+                }),
+                venues: [createdVenue, ...state.venues.filter((v) => v.id !== createdVenue.id)],
+              };
+              await refreshLiveDashboard(false);
+              venueForm.reset();
+              closeVenueModal();
+              switchView("venues");
+              renderAll();
+              showToast(`Added partner venue: ${res.venue.name}`);
+            } catch (error: unknown) {
+              if (venueError !== null) {
+                venueError.textContent =
+                  error instanceof AdminApiError
+                    ? error.message
+                    : "Failed to onboard partner venue via API.";
+                venueError.hidden = false;
+              }
+            } finally {
+              venueCreateInFlight = false;
+              if (submitBtn instanceof HTMLButtonElement) submitBtn.disabled = false;
+            }
+          })();
+          return;
+        }
 
         const outcome = addPartnerVenue(state, {
-          name: nameEl instanceof HTMLInputElement ? nameEl.value : "",
-          hood: hoodEl instanceof HTMLInputElement ? hoodEl.value : "",
-          ...(catEl instanceof HTMLSelectElement
-            ? { category: catEl.value as SafeVenueCategory }
-            : {}),
-          ...(curEl instanceof HTMLSelectElement ? { currency: curEl.value } : {}),
-          priceUsd: priceEl instanceof HTMLInputElement ? Number(priceEl.value) : Number.NaN,
-          packageName: pkgEl instanceof HTMLInputElement ? pkgEl.value : "",
-          dietaryRaw: dietEl instanceof HTMLInputElement ? dietEl.value : "",
+          name: rawName,
+          region: rawRegion,
+          hood: rawHood,
+          address: rawAddress,
+          latitude: rawLat,
+          longitude: rawLng,
+          category: rawCat as SafeVenueCategory,
+          currency: rawCurrency,
+          priceUsd: rawPrice,
+          packageName: rawPkg,
+          dietaryRaw: rawDiet,
+          reason: rawReason,
           operatorId: session.operatorId,
           nowIso: new Date().toISOString(),
         });
@@ -1927,9 +2517,12 @@ export function initAdminConsole(options?: BootOptions): AdminConsoleController 
         }
         if (
           search instanceof HTMLInputElement &&
-          (document.activeElement === search || state.search !== "")
+          (document.activeElement === search ||
+            state.search !== "" ||
+            state.dateFilter !== "ALL" ||
+            state.userFilter !== "ALL")
         ) {
-          resetSearchAndDateFilter();
+          resetSearchAndFilters();
           search.blur();
         }
         return;

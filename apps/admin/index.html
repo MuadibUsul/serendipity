@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex, nofollow, noarchive" />
     <meta name="referrer" content="no-referrer" />
-    <meta name="theme-color" content="#fff7f8" />
+    <meta name="theme-color" content="#faf8f5" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="stylesheet" href="/src/styles.css" />
     <title>Serendip Ops — Trust &amp; Operations Console</title>
@@ -29,41 +29,72 @@
         <div class="auth-head">
           <h1 id="auth-heading">Operator Sign-In</h1>
           <p class="muted">
-            Restricted internal console. Credentials live in tab-scoped session storage only and
-            auto-lock after 15 minutes of inactivity.
+            Restricted internal RBAC console. Credentials live in tab-scoped session storage only
+            and auto-lock after 15 minutes of inactivity.
           </p>
           <div class="tag-row">
-            <span class="badge badge--accent" id="auth-env-pill">Production · /api</span>
+            <span class="badge badge--accent" id="auth-env-pill">PROD · /api</span>
             <span class="badge badge--neutral">Zero Raw PII</span>
+            <span class="badge badge--neutral">Gallery Ivory Editorial</span>
           </div>
         </div>
 
         <div class="auth-tabs" role="tablist" aria-label="Authentication method">
           <button
-            id="auth-tab-otp"
+            id="auth-tab-token"
             class="pill is-active"
             type="button"
             role="tab"
             aria-selected="true"
-            aria-controls="auth-form-otp"
+            aria-controls="auth-form-token"
           >
-            Staff Phone OTP
+            Operator Access Token
           </button>
           <button
-            id="auth-tab-token"
+            id="auth-tab-otp"
             class="pill"
             type="button"
             role="tab"
             aria-selected="false"
-            aria-controls="auth-form-token"
+            aria-controls="auth-form-otp"
           >
-            Session Bearer Token
+            Staff Phone OTP
           </button>
         </div>
 
         <div id="auth-error" class="alert-box alert-box--danger" role="alert" hidden></div>
 
-        <form id="auth-form-otp" class="modal-form" role="tabpanel" aria-labelledby="auth-tab-otp">
+        <form
+          id="auth-form-token"
+          class="modal-form"
+          role="tabpanel"
+          aria-labelledby="auth-tab-token"
+        >
+          <label for="auth-bearer-token">
+            <span>Operator Access Token (ADMIN_OPERATOR_TOKENS · Verified via /v1/admin/me)</span>
+            <input
+              id="auth-bearer-token"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              required
+              minlength="16"
+              maxlength="512"
+              placeholder="Paste issued operator bearer token"
+            />
+          </label>
+          <button id="auth-token-submit-btn" class="btn btn--primary" type="submit">
+            Verify Token &amp; Unlock Console
+          </button>
+        </form>
+
+        <form
+          id="auth-form-otp"
+          class="modal-form"
+          role="tabpanel"
+          aria-labelledby="auth-tab-otp"
+          hidden
+        >
           <label for="auth-phone">
             <span>Registered Operator Phone</span>
             <div class="inline-form">
@@ -94,31 +125,6 @@
           </label>
           <button id="auth-otp-submit-btn" class="btn btn--primary" type="submit">
             Verify &amp; Unlock Console
-          </button>
-        </form>
-
-        <form
-          id="auth-form-token"
-          class="modal-form"
-          role="tabpanel"
-          aria-labelledby="auth-tab-token"
-          hidden
-        >
-          <label for="auth-bearer-token">
-            <span>Issued Access Token (Verified Live via API)</span>
-            <input
-              id="auth-bearer-token"
-              type="password"
-              autocomplete="off"
-              spellcheck="false"
-              required
-              minlength="16"
-              maxlength="512"
-              placeholder="Paste active staff session token"
-            />
-          </label>
-          <button id="auth-token-submit-btn" class="btn btn--primary" type="submit">
-            Verify Token &amp; Unlock
           </button>
         </form>
 
@@ -200,6 +206,7 @@
             data-view="users"
           >
             <span>Users (Privacy-Safe)</span>
+            <span class="nav-pill" id="badge-users">0</span>
           </button>
           <button
             id="tab-system"
@@ -228,10 +235,8 @@
         <header class="topbar glass">
           <div class="topbar-left">
             <h1 id="view-title">Overview</h1>
-            <span class="region-tag" id="region-label">US · San Francisco Bay Area</span>
-            <span class="badge badge--neutral" id="dataset-mode-badge"
-              >Staged Ops Queue · Audited</span
-            >
+            <span class="region-tag" id="region-label">US_SV &amp; US_SF · Bay Area</span>
+            <span class="badge badge--neutral" id="dataset-mode-badge">Live RBAC · PostgreSQL</span>
           </div>
           <div class="topbar-right">
             <label class="search-wrap" aria-label="Search records">
@@ -299,26 +304,92 @@
             role="tabpanel"
             aria-labelledby="tab-overview"
           >
+            <div class="toolbar">
+              <span class="muted" id="analytics-window-label"
+                >First-party zero-PII product telemetry &amp; live PostgreSQL counts (7-day
+                window)</span
+              >
+              <div
+                class="filter-pills"
+                id="analytics-window-pills"
+                role="group"
+                aria-label="Analytics time window"
+              >
+                <button class="pill is-active" type="button" data-days="7">7 Days</button>
+                <button class="pill" type="button" data-days="14">14 Days</button>
+                <button class="pill" type="button" data-days="30">30 Days</button>
+              </div>
+            </div>
+
             <div class="kpi-grid" id="kpi-grid"></div>
-            <div class="two-col">
+
+            <div class="two-col overview-row">
+              <article class="card glass" id="funnel-card">
+                <div class="card-head">
+                  <h2>AI Onboarding &amp; Date Conversion Funnel</h2>
+                  <span class="muted">skill.md → Match Ready → Mutuals &amp; Contact Swap</span>
+                </div>
+                <div class="funnel-list" id="funnel-list"></div>
+              </article>
+
+              <article class="card glass" id="channels-auras-card">
+                <div class="card-head">
+                  <h2>Channel &amp; Curated Aura Distribution</h2>
+                  <span class="muted">Passwordless AI channels &amp; 8 Personal Auras</span>
+                </div>
+                <div class="split-stack">
+                  <div>
+                    <h3 class="subhead">Onboarding Channels</h3>
+                    <div class="channel-grid" id="channel-list"></div>
+                  </div>
+                  <div>
+                    <h3 class="subhead">Curated Personal Auras</h3>
+                    <div class="aura-wrap" id="aura-list"></div>
+                  </div>
+                </div>
+              </article>
+            </div>
+
+            <div class="two-col overview-row">
               <article class="card glass">
                 <div class="card-head">
-                  <h2>7-Day Confirmed Dates &amp; Mutuals</h2>
-                  <span class="muted">San Francisco Bay Area</span>
+                  <h2>7-Day Daily Series</h2>
+                  <div class="chart-legend" aria-label="Chart series legend">
+                    <span class="legend-item"
+                      ><span class="legend-dot legend-dot--onboarded" aria-hidden="true"></span
+                      >Onboarded</span
+                    >
+                    <span class="legend-item"
+                      ><span class="legend-dot legend-dot--arranged" aria-hidden="true"></span
+                      >Arranged</span
+                    >
+                    <span class="legend-item"
+                      ><span class="legend-dot legend-dot--checkedin" aria-hidden="true"></span
+                      >Checked In</span
+                    >
+                    <span class="legend-item"
+                      ><span class="legend-dot legend-dot--mutuals" aria-hidden="true"></span
+                      >Mutuals</span
+                    >
+                  </div>
                 </div>
                 <div
                   class="bar-chart"
                   id="weekly-chart"
                   role="img"
-                  aria-label="7-day confirmed dates bar chart"
+                  aria-label="7-day daily onboarding and date progression bar chart"
                 ></div>
               </article>
+
               <article class="card glass">
                 <div class="card-head">
-                  <h2>Neighborhood Balance</h2>
-                  <span class="muted">Verified supply vs. active slots</span>
+                  <h2>US_SV / US_SF Corridor &amp; Neighborhood Supply/Demand</h2>
+                  <span class="muted">Silicon Valley &amp; San Francisco verified spaces</span>
                 </div>
-                <div class="hood-list" id="hood-list"></div>
+                <div class="split-stack">
+                  <div class="corridor-grid" id="corridor-list"></div>
+                  <div class="hood-list" id="hood-list"></div>
+                </div>
               </article>
             </div>
           </section>
@@ -423,20 +494,37 @@
 
           <!-- USERS -->
           <section class="panel" id="view-users" role="tabpanel" aria-labelledby="tab-users" hidden>
+            <div class="toolbar">
+              <div
+                class="filter-pills"
+                id="user-filters"
+                role="group"
+                aria-label="Filter by account status"
+              >
+                <button class="pill is-active" type="button" data-user-status="ALL">All</button>
+                <button class="pill" type="button" data-user-status="active">Active</button>
+                <button class="pill" type="button" data-user-status="paused">Paused</button>
+                <button class="pill" type="button" data-user-status="suspended">Suspended</button>
+                <button class="pill" type="button" data-user-status="pending">Pending</button>
+              </div>
+            </div>
             <article class="card glass table-card">
               <div class="card-head">
-                <h2>Member Directory (Zero Photos · Masked PII)</h2>
-                <span class="muted">Lifecycle: app.users.status</span>
+                <h2>Member Directory (Live DB · Zero Photos · Pseudonymous Refs)</h2>
+                <span class="muted"
+                  >GET /v1/admin/users · POST /v1/admin/users/:id/status · app.users.status</span
+                >
               </div>
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th scope="col">User ID</th>
-                    <th scope="col">Phone (Masked)</th>
-                    <th scope="col">18+ KYC</th>
+                    <th scope="col">Member Ref</th>
+                    <th scope="col">Corridor &amp; Channel</th>
+                    <th scope="col">Personal Aura</th>
+                    <th scope="col">18+ &amp; Readiness</th>
                     <th scope="col">Account Status</th>
                     <th scope="col">Dates</th>
-                    <th scope="col">Matching Controls</th>
+                    <th scope="col">Guarded Actions</th>
                   </tr>
                 </thead>
                 <tbody id="users-tbody"></tbody>
@@ -495,8 +583,8 @@
                 <div>
                   <h2>Shift Operations Audit Trail</h2>
                   <span class="muted"
-                    >Every sensitive action requires an operator reason and records an immutable
-                    entry</span
+                    >Persistent PostgreSQL app.audit_events · every mutation records an immutable
+                    operator entry</span
                   >
                 </div>
                 <div class="actions-cell">
@@ -513,17 +601,17 @@
                   <tr>
                     <th scope="col">Audit ID</th>
                     <th scope="col">UTC Timestamp</th>
-                    <th scope="col">Operator</th>
+                    <th scope="col">Actor</th>
                     <th scope="col">Action</th>
-                    <th scope="col">Target</th>
-                    <th scope="col">Transition</th>
-                    <th scope="col">Reason</th>
+                    <th scope="col">Object</th>
+                    <th scope="col">Details</th>
+                    <th scope="col">Audit Reason</th>
                   </tr>
                 </thead>
                 <tbody id="audit-tbody"></tbody>
               </table>
               <div id="audit-empty" class="empty-state">
-                No sensitive operations executed in this session yet.
+                No persistent audit events recorded yet.
               </div>
             </article>
           </section>
@@ -542,28 +630,76 @@
         </div>
         <div id="venue-form-error" class="alert-box alert-box--danger" role="alert" hidden></div>
         <form id="venue-form" class="modal-form">
-          <label for="venue-name">
-            <span>Venue Name</span>
-            <input
-              id="venue-name"
-              type="text"
-              required
-              minlength="2"
-              maxlength="80"
-              placeholder="e.g. Sightglass Coffee"
-            />
-          </label>
-          <label for="venue-hood">
-            <span>Neighborhood</span>
-            <input
-              id="venue-hood"
-              type="text"
-              required
-              minlength="2"
-              maxlength="80"
-              placeholder="e.g. SoMa, San Francisco"
-            />
-          </label>
+          <div class="two-col-tight">
+            <label for="venue-region">
+              <span>Corridor Region</span>
+              <select id="venue-region">
+                <option value="US_SV">US_SV · Silicon Valley</option>
+                <option value="US_SF">US_SF · San Francisco</option>
+                <option value="US_NYC">US_NYC · New York City</option>
+                <option value="CA_TOR">CA_TOR · Toronto</option>
+              </select>
+            </label>
+            <label for="venue-name">
+              <span>Venue Name</span>
+              <input
+                id="venue-name"
+                type="text"
+                required
+                minlength="2"
+                maxlength="80"
+                placeholder="e.g. Books Inc. Palo Alto"
+              />
+            </label>
+          </div>
+          <div class="two-col-tight">
+            <label for="venue-hood">
+              <span>Neighborhood</span>
+              <input
+                id="venue-hood"
+                type="text"
+                required
+                minlength="2"
+                maxlength="80"
+                placeholder="e.g. Downtown Palo Alto"
+              />
+            </label>
+            <label for="venue-address">
+              <span>Street Address</span>
+              <input
+                id="venue-address"
+                type="text"
+                maxlength="160"
+                placeholder="e.g. 317 University Ave, Palo Alto, CA"
+              />
+            </label>
+          </div>
+          <div class="two-col-tight">
+            <label for="venue-lat">
+              <span>Latitude</span>
+              <input
+                id="venue-lat"
+                type="number"
+                step="any"
+                min="-90"
+                max="90"
+                required
+                value="37.4448"
+              />
+            </label>
+            <label for="venue-lng">
+              <span>Longitude</span>
+              <input
+                id="venue-lng"
+                type="number"
+                step="any"
+                min="-180"
+                max="180"
+                required
+                value="-122.1617"
+              />
+            </label>
+          </div>
           <div class="two-col-tight">
             <label for="venue-category">
               <span>Verified Public Category</span>
@@ -589,27 +725,37 @@
               <input id="venue-price" type="number" min="10" max="2000" required value="42" />
             </label>
             <label for="venue-pkg">
-              <span>Package Name</span>
+              <span>Package Note</span>
               <input
                 id="venue-pkg"
                 type="text"
-                required
                 maxlength="100"
-                placeholder="Pour-over &amp; Pastry for Two"
+                value="Pour-over &amp; Pastry for Two"
               />
             </label>
           </div>
+          <label for="venue-diet">
+            <span>Dietary &amp; Accessibility Options (comma-separated)</span>
+            <input id="venue-diet" type="text" maxlength="160" value="Vegan, Gluten-Free" />
+          </label>
+          <label for="venue-reason">
+            <span>Mandatory Audit Reason (min 8 chars, logged to app.audit_events)</span>
+            <input
+              id="venue-reason"
+              type="text"
+              required
+              minlength="8"
+              maxlength="500"
+              placeholder="e.g. Verified public bookstore café in US_SV safe 10:00–21:30 window"
+            />
+          </label>
           <p class="muted">
             Hard Safety Invariant: All onboarded venues are verified public spaces restricted to
             10:00–21:30 local safe hours.
           </p>
-          <label for="venue-diet">
-            <span>Dietary Options (comma-separated)</span>
-            <input id="venue-diet" type="text" maxlength="160" value="Vegan, Gluten-Free" />
-          </label>
           <div class="modal-actions">
             <button id="cancel-venue-modal" class="btn btn--ghost" type="button">Cancel</button>
-            <button class="btn btn--primary" type="submit">Save Venue</button>
+            <button id="venue-submit-btn" class="btn btn--primary" type="submit">Save Venue</button>
           </div>
         </form>
       </div>

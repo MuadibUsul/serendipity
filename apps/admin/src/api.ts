@@ -5,9 +5,9 @@ import { isSessionExpired, shouldRefreshSession } from "./auth.js";
 import type { OperatorSession } from "./auth.js";
 
 export interface ApiReadinessPayload {
-  readonly status: "ready" | "not_ready";
+  readonly status: "ready" | "not_ready" | "draining";
   readonly checks: {
-    readonly process: "running" | "draining";
+    readonly process: "running" | "up" | "draining";
     readonly database?: "ok" | "failed" | "not_checked";
     readonly migrations?: "ok" | "failed" | "not_checked";
   };
@@ -67,6 +67,63 @@ export interface AdminOverviewResponse {
     readonly total: number;
   };
   readonly soulmate_intelligence?: AdminSoulmateIntelligenceSummary;
+}
+
+export interface AdminAnalyticsFunnel {
+  readonly skill_md_fetched: number;
+  readonly pair_codes_created: number;
+  readonly onboarding_completed: number;
+  readonly match_ready_users: number;
+  readonly dates_arranged: number;
+  readonly dates_checked_in: number;
+  readonly mutual_connections: number;
+  readonly contacts_swapped: number;
+}
+
+export interface AdminAnalyticsChannels {
+  readonly agent_pair: number;
+  readonly agent_register: number;
+  readonly web_json_paste: number;
+  readonly claim_code: number;
+}
+
+export interface AdminAnalyticsDailyPoint {
+  readonly date: string;
+  readonly onboarded: number;
+  readonly dates_arranged: number;
+  readonly checked_in: number;
+  readonly mutuals: number;
+}
+
+export interface AdminAnalyticsCorridor {
+  readonly region: string;
+  readonly active_users: number;
+  readonly match_ready_users: number;
+  readonly active_venues: number;
+  readonly active_dates: number;
+}
+
+export interface AdminAnalyticsAuraCount {
+  readonly aura_id: string;
+  readonly count: number;
+}
+
+export interface AdminAnalyticsNeighborhood {
+  readonly neighborhood: string;
+  readonly region: string;
+  readonly venues_count: number;
+  readonly active_dates: number;
+}
+
+export interface AdminAnalyticsResponse {
+  readonly window_days: number;
+  readonly generated_at: string;
+  readonly funnel: AdminAnalyticsFunnel;
+  readonly channels: AdminAnalyticsChannels;
+  readonly daily_series: readonly AdminAnalyticsDailyPoint[];
+  readonly corridors: readonly AdminAnalyticsCorridor[];
+  readonly auras: readonly AdminAnalyticsAuraCount[];
+  readonly neighborhoods: readonly AdminAnalyticsNeighborhood[];
 }
 
 export type AdminReportDecision =
@@ -148,6 +205,10 @@ export interface AdminVenueWireItem {
   readonly region: string;
   readonly category?: SafeVenueCategory;
   readonly neighborhood?: string | null;
+  readonly address?: string | null;
+  readonly latitude?: number;
+  readonly longitude?: number;
+  readonly accommodates?: readonly string[];
   readonly is_public_space?: boolean;
   readonly safe_hours_window?: string;
   readonly status: "active" | "pending" | "suspended" | "closed";
@@ -161,12 +222,87 @@ export interface AdminVenuesResponse {
   readonly venues: readonly AdminVenueWireItem[];
 }
 
+export interface AdminCreateVenueInput {
+  readonly name: string;
+  readonly region: string;
+  readonly neighborhood: string;
+  readonly address?: string;
+  readonly category: SafeVenueCategory;
+  readonly latitude: number;
+  readonly longitude: number;
+  readonly amount_minor?: number;
+  readonly currency?: string;
+  readonly accommodates?: readonly string[];
+  readonly reason: string;
+}
+
+export interface AdminUpdateVenueStatusInput {
+  readonly status: "active" | "suspended" | "closed";
+  readonly reason: string;
+}
+
+export interface AdminVenueMutationResponse {
+  readonly venue: AdminVenueWireItem;
+  readonly audit_recorded: boolean;
+  readonly operator_id: string;
+  readonly trace_id?: string;
+}
+
+export type AdminWireAccountStatus = "pending" | "active" | "paused" | "suspended" | "deleted";
+
+export interface AdminUserWireItem {
+  readonly id: string;
+  readonly user_ref: string;
+  readonly status: AdminWireAccountStatus;
+  readonly region: string | null;
+  readonly onboarding_channel: string | null;
+  readonly personal_aura: string | null;
+  readonly age_verified: boolean;
+  readonly match_ready: boolean;
+  readonly dates_count: number;
+  readonly created_at: string;
+}
+
+export interface AdminUsersResponse {
+  readonly users: readonly AdminUserWireItem[];
+}
+
+export interface AdminUpdateUserStatusInput {
+  readonly status: "active" | "paused" | "suspended";
+  readonly reason: string;
+}
+
+export interface AdminUpdateUserStatusResponse {
+  readonly user: AdminUserWireItem;
+  readonly audit_recorded: boolean;
+  readonly operator_id: string;
+  readonly trace_id?: string;
+}
+
+export interface AdminAuditEventWireItem {
+  readonly id: string;
+  readonly at: string;
+  readonly actor_type: string;
+  readonly actor_ref: string;
+  readonly action: string;
+  readonly object_type: string;
+  readonly object_id: string;
+  readonly metadata: Readonly<Record<string, unknown>> | null;
+}
+
+export interface AdminAuditEventsResponse {
+  readonly events: readonly AdminAuditEventWireItem[];
+}
+
 export interface AdminLiveSnapshot {
   readonly me: AdminMeResponse;
   readonly overview: AdminOverviewResponse;
+  readonly analytics: AdminAnalyticsResponse | null;
   readonly reports: readonly AdminReportWireItem[];
   readonly dates: readonly AdminDateWireItem[];
   readonly venues: readonly AdminVenueWireItem[];
+  readonly users: readonly AdminUserWireItem[] | null;
+  readonly auditEvents: readonly AdminAuditEventWireItem[] | null;
 }
 
 export const FORBIDDEN_ADMIN_MESSAGE =
@@ -396,6 +532,15 @@ export class AdminApiClient {
     });
   }
 
+  async getAnalytics(days = 7): Promise<AdminAnalyticsResponse> {
+    const safeDays = Math.min(30, Math.max(1, Math.round(days)));
+    return this.#requestJson<AdminAnalyticsResponse>(
+      "GET",
+      `/v1/admin/analytics?days=${encodeURIComponent(String(safeDays))}`,
+      { authenticated: true },
+    );
+  }
+
   async listReports(): Promise<AdminReportsResponse> {
     return this.#requestJson<AdminReportsResponse>("GET", "/v1/admin/reports", {
       authenticated: true,
@@ -446,20 +591,121 @@ export class AdminApiClient {
     });
   }
 
-  async fetchDashboardSnapshot(): Promise<AdminLiveSnapshot> {
-    const [me, overview, reportsRes, datesRes, venuesRes] = await Promise.all([
-      this.getAdminMe(),
-      this.getOverview(),
-      this.listReports(),
-      this.listDates(),
-      this.listVenues(),
-    ]);
+  async createVenue(
+    input: AdminCreateVenueInput,
+    idempotencyKey?: string,
+  ): Promise<AdminVenueMutationResponse> {
+    const payload: AdminCreateVenueInput = {
+      name: input.name.trim(),
+      region: input.region.trim(),
+      neighborhood: input.neighborhood.trim(),
+      ...(input.address !== undefined && input.address.trim() !== ""
+        ? { address: input.address.trim() }
+        : {}),
+      category: input.category,
+      latitude: input.latitude,
+      longitude: input.longitude,
+      ...(input.amount_minor !== undefined ? { amount_minor: input.amount_minor } : {}),
+      ...(input.currency !== undefined && input.currency.trim() !== ""
+        ? { currency: input.currency.trim().toUpperCase() }
+        : {}),
+      ...(input.accommodates !== undefined ? { accommodates: input.accommodates } : {}),
+      reason: input.reason.trim(),
+    };
+    return this.#requestJson<AdminVenueMutationResponse>("POST", "/v1/admin/venues", {
+      authenticated: true,
+      body: payload,
+      idempotencyKey: idempotencyKey ?? makeRequestId(),
+    });
+  }
+
+  async updateVenueStatus(
+    venueId: string,
+    input: AdminUpdateVenueStatusInput,
+    idempotencyKey?: string,
+  ): Promise<AdminVenueMutationResponse> {
+    return this.#requestJson<AdminVenueMutationResponse>(
+      "POST",
+      `/v1/admin/venues/${encodeURIComponent(venueId)}/status`,
+      {
+        authenticated: true,
+        body: { status: input.status, reason: input.reason.trim() },
+        idempotencyKey: idempotencyKey ?? makeRequestId(),
+      },
+    );
+  }
+
+  async listUsers(options?: {
+    readonly limit?: number;
+    readonly status?: string;
+  }): Promise<AdminUsersResponse> {
+    const limit = Math.min(200, Math.max(1, Math.round(options?.limit ?? 100)));
+    const query = new URLSearchParams({ limit: String(limit) });
+    if (options?.status !== undefined && options.status.trim() !== "") {
+      query.set("status", options.status.trim());
+    }
+    return this.#requestJson<AdminUsersResponse>("GET", `/v1/admin/users?${query.toString()}`, {
+      authenticated: true,
+    });
+  }
+
+  async updateUserStatus(
+    userId: string,
+    input: AdminUpdateUserStatusInput,
+    idempotencyKey?: string,
+  ): Promise<AdminUpdateUserStatusResponse> {
+    return this.#requestJson<AdminUpdateUserStatusResponse>(
+      "POST",
+      `/v1/admin/users/${encodeURIComponent(userId)}/status`,
+      {
+        authenticated: true,
+        body: { status: input.status, reason: input.reason.trim() },
+        idempotencyKey: idempotencyKey ?? makeRequestId(),
+      },
+    );
+  }
+
+  async listAuditEvents(limit = 100): Promise<AdminAuditEventsResponse> {
+    const safeLimit = Math.min(200, Math.max(1, Math.round(limit)));
+    return this.#requestJson<AdminAuditEventsResponse>(
+      "GET",
+      `/v1/admin/audit-events?limit=${encodeURIComponent(String(safeLimit))}`,
+      { authenticated: true },
+    );
+  }
+
+  async fetchDashboardSnapshot(analyticsDays = 7): Promise<AdminLiveSnapshot> {
+    const [me, overview, analyticsRes, reportsRes, datesRes, venuesRes, usersRes, auditEventsRes] =
+      await Promise.all([
+        this.getAdminMe(),
+        this.getOverview(),
+        this.getAnalytics(analyticsDays) as Promise<AdminAnalyticsResponse | undefined>,
+        this.listReports(),
+        this.listDates(),
+        this.listVenues(),
+        this.listUsers({ limit: 100 }) as Promise<AdminUsersResponse | undefined>,
+        this.listAuditEvents(100) as Promise<AdminAuditEventsResponse | undefined>,
+      ]);
+
+    const analytics =
+      analyticsRes !== undefined && typeof analyticsRes === "object" && "funnel" in analyticsRes
+        ? analyticsRes
+        : null;
+    const users = usersRes !== undefined && Array.isArray(usersRes.users) ? usersRes.users : null;
+    const auditEvents =
+      auditEventsRes !== undefined && Array.isArray(auditEventsRes.events)
+        ? auditEventsRes.events
+        : null;
+
     return {
       me,
       overview,
+      analytics,
       reports: reportsRes.reports,
       dates: datesRes.dates,
       venues: venuesRes.venues,
+      users,
+      auditEvents,
     };
   }
 

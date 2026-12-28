@@ -10,10 +10,14 @@ import { SCOPES } from "@serendipity/consent";
 import type { ScopeId } from "@serendipity/consent";
 import type {
   AccountRepository,
+  AdminAnalyticsView,
+  AdminAuditEventView,
   AdminDateView,
   AdminDbOverview,
   AdminReportView,
   AdminRepository,
+  AdminUserView,
+  AdminVenueStatus,
   AdminVenueView,
   CheckinOutcome,
   CheckinRepository,
@@ -38,6 +42,8 @@ import type {
   ResolveReportOutcome,
   RevealRepository,
   SafetyRepository,
+  SetUserStatusOutcome,
+  SetVenueStatusOutcome,
 } from "@serendipity/db";
 import { pseudonymOf } from "@serendipity/db/admin";
 import { deriveCheckinCode } from "@serendipity/db/checkins";
@@ -49,6 +55,8 @@ import type {
 } from "@serendipity/db/memory";
 import { ProfileNotApprovable } from "@serendipity/db/profile";
 import { createNoopPushNotifier } from "@serendipity/db/push";
+import { inMemoryProductTelemetryRepository } from "@serendipity/db/telemetry";
+import type { InMemoryProductTelemetryRepository } from "@serendipity/db/telemetry";
 import { createDate, transition } from "@serendipity/domain";
 import type { Actor, DateEvent, DateRecord, DateState, Party } from "@serendipity/domain";
 import { feedbackView, isMutual, submitRefusal } from "@serendipity/feedback";
@@ -63,6 +71,7 @@ import {
 } from "@serendipity/identity";
 import type { AccountState, Attestation, PauseReason } from "@serendipity/identity";
 import {
+  CURATED_AURA_IDS,
   DEFAULT_SAFETY_BADGE,
   PRE_CONNECT_AURA,
   decideAnswer,
@@ -114,8 +123,9 @@ import type {
 } from "@serendipity/payments";
 import { createPrivacyService } from "@serendipity/privacy";
 import type { DeletionReceipt, PersonalExport, PrivacyRepository } from "@serendipity/privacy";
-import { NO_FACTS, missingRequired } from "@serendipity/profile";
+import { NO_FACTS, missingForScheduling, missingRequired } from "@serendipity/profile";
 import type { Facts } from "@serendipity/profile";
+import { redactFields } from "@serendipity/redact";
 import {
   chatRefusal,
   contactView,
@@ -441,6 +451,7 @@ export interface FullStackHarness {
   readonly staffAudits: readonly StaffAuditRecord[];
   readonly chemistryAudits: readonly ChemistryAuditRecord[];
   readonly agentMemory: HarnessMemoryVault;
+  readonly telemetry: InMemoryProductTelemetryRepository;
   readonly secret: string;
   readonly webhookSecret: string;
   readonly identitySecret: string;
@@ -521,6 +532,7 @@ export async function createFullStackHarness(
   const staffAudits: StaffAuditRecord[] = [];
   const chemistryAudits: ChemistryAuditRecord[] = [];
   const agentMemory = createHarnessMemoryVault();
+  const telemetry = inMemoryProductTelemetryRepository();
   const dispatchedPushes: DispatchedPushEnvelope[] = [];
   const blockedPairs = new Set<string>();
   const removedMedia: string[] = [];
@@ -2552,6 +2564,153 @@ export async function createFullStackHarness(
     }
   }
 
+  interface StoredHarnessVenue {
+    readonly id: string;
+    name: string;
+    region: string;
+    category: SafeVenueCategory;
+    neighborhood: string | null;
+    status: AdminVenueStatus;
+    amountMinor: number;
+    currency: string;
+  }
+
+  const storedVenues: StoredHarnessVenue[] = [
+    {
+      id: "00000000-0000-4000-8000-000000000001",
+      name: "不期手冲咖啡馆 · 天河店",
+      region: "GZ_CORE",
+      category: "public_cafe",
+      neighborhood: "天河体育中心",
+      status: "active",
+      amountMinor: 8_800,
+      currency: "CNY",
+    },
+    {
+      id: "00000000-0000-4000-8000-000000000002",
+      name: "不期合作茶书房 · 越秀店",
+      region: "GZ_CORE",
+      category: "bookstore_cafe",
+      neighborhood: "越秀东山口",
+      status: "active",
+      amountMinor: 8_800,
+      currency: "CNY",
+    },
+  ];
+
+  function syncVenuesFromDates(): StoredHarnessVenue[] {
+    for (const d of dates.values()) {
+      if (!storedVenues.some((v) => v.name === d.venueName)) {
+        storedVenues.push({
+          id: `00000000-0000-4000-8000-${String(storedVenues.length + 1).padStart(12, "0")}`,
+          name: d.venueName,
+          region: d.region,
+          category: d.venueCategory,
+          neighborhood: d.venueNeighborhood,
+          status: "active",
+          amountMinor: d.amountMinor,
+          currency: d.currency,
+        });
+      }
+    }
+    return storedVenues;
+  }
+
+  function toAdminVenueView(
+    v: StoredHarnessVenue,
+    countsByName: ReadonlyMap<string, number>,
+  ): AdminVenueView {
+    return {
+      id: v.id,
+      name: v.name,
+      region: v.region,
+      category: v.category,
+      neighborhood: v.neighborhood,
+      isPublicSpace: true,
+      safeHoursWindow: "10:00-21:30",
+      status: v.status,
+      active: v.status === "active",
+      amountMinor: v.amountMinor,
+      currency: v.currency,
+      scheduledDatesCount: countsByName.get(v.name) ?? 0,
+    };
+  }
+
+  function activeDateCountsByVenueName(): Map<string, number> {
+    const counts = new Map<string, number>();
+    for (const d of dates.values()) {
+      if (ACTIVE_ADMIN_DATE_STATES.has(d.record.state)) {
+        counts.set(d.venueName, (counts.get(d.venueName) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }
+
+  function toAdminUserView(u: UserState, now: Date): AdminUserView {
+    const facts = u.approved?.facts ?? NO_FACTS;
+    const regionFact = facts.get("self.city_region")?.value;
+    const region = typeof regionFact === "string" ? regionFact : null;
+    const kycVerified = eligibility(u.attestations, now, {
+      provider: identityProvider.name,
+      requireRealPerson: false,
+    }).eligible;
+    const birthFact = facts.get("self.birth_year");
+    const adultFromBirthYear =
+      birthFact?.provenance === "confirmed" &&
+      typeof birthFact.value === "number" &&
+      Number.isInteger(birthFact.value) &&
+      now.getUTCFullYear() - birthFact.value >= 18 &&
+      now.getUTCFullYear() - birthFact.value <= 100;
+    const ageVerified = kycVerified || adultFromBirthYear;
+    const matchReady =
+      u.status === "active" &&
+      u.matchHoldAt === null &&
+      u.approved !== undefined &&
+      ageVerified &&
+      missingForScheduling(facts).length === 0;
+
+    const telemetryChannel =
+      telemetry.events.find(
+        (e) =>
+          e.userId === u.id &&
+          (e.channel === "agent_pair" ||
+            e.channel === "agent_register" ||
+            e.channel === "web_json_paste"),
+      )?.channel ?? null;
+    const hasByoMemory = agentMemory
+      .peekMemories(u.id)
+      .some((m) => m.sourceType === "byo_ai_import");
+    const hasPhone = [...usersByPhoneHash.values()].includes(u.id);
+    const onboardingChannel =
+      telemetryChannel ??
+      (hasByoMemory ? "web_json_paste" : hasPhone ? "phone_otp" : "agent_register");
+
+    const resolvedAura = resolveUserPersonalAura(u.id);
+    const personalAura: CuratedAuraId = isCuratedAuraId(resolvedAura)
+      ? resolvedAura
+      : resolvePersonalAura({ facts });
+
+    let datesCount = 0;
+    for (const d of dates.values()) {
+      if (d.userA === u.id || d.userB === u.id) datesCount += 1;
+    }
+
+    return {
+      id: u.id,
+      userRef: pseudonymOf(u.id),
+      status: u.status === "deleted" ? "suspended" : u.status,
+      region,
+      onboardingChannel,
+      personalAura,
+      ageVerified,
+      matchReady,
+      datesCount,
+      createdAt: u.createdAt,
+    };
+  }
+
+  const HARNESS_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
   const adminRepo: AdminRepository = {
     overview(now): Promise<AdminDbOverview> {
       const nonDeletedUsers = [...users.values()].filter((u) => u.status !== "deleted");
@@ -2565,12 +2724,11 @@ export async function createFullStackHarness(
 
       const datesByState: Record<string, number> = {};
       let activeDatesTotal = 0;
-      const venueNames = new Set<string>(["不期手冲咖啡馆 · 天河店", "不期合作茶书房 · 越秀店"]);
       for (const d of dates.values()) {
         datesByState[d.record.state] = (datesByState[d.record.state] ?? 0) + 1;
         if (ACTIVE_ADMIN_DATE_STATES.has(d.record.state)) activeDatesTotal += 1;
-        venueNames.add(d.venueName);
       }
+      const allVenues = syncVenuesFromDates();
 
       return Promise.resolve({
         users: {
@@ -2598,8 +2756,8 @@ export async function createFullStackHarness(
             .length,
         },
         venues: {
-          active: venueNames.size,
-          total: venueNames.size,
+          active: allVenues.filter((v) => v.status === "active").length,
+          total: allVenues.length,
         },
         soulmateIntelligence: {
           memoryProfilesActive: agentMemory.profileCount(),
@@ -2890,69 +3048,333 @@ export async function createFullStackHarness(
     },
 
     listVenues(limit = 50): Promise<readonly AdminVenueView[]> {
-      const counts = new Map<string, number>();
-      const metaByName = new Map<
+      const counts = activeDateCountsByVenueName();
+      const venues = syncVenuesFromDates()
+        .slice(0, limit)
+        .map((v) => toAdminVenueView(v, counts));
+      return Promise.resolve(venues);
+    },
+
+    analytics(now, rawDays = 7): Promise<AdminAnalyticsView> {
+      const windowDays = Number.isInteger(rawDays) && rawDays >= 1 ? Math.min(rawDays, 30) : 7;
+      const startDayUtc = new Date(
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - (windowDays - 1)),
+      );
+      const eventsInWindow = telemetry.events.filter((e) => e.createdAt >= startDayUtc);
+      const ev = (name: string) => eventsInWindow.filter((e) => e.eventName === name).length;
+      const ch = (channel: string) => eventsInWindow.filter((e) => e.channel === channel).length;
+
+      const userViews = [...users.values()]
+        .filter((u) => u.status !== "deleted")
+        .map((u) => toAdminUserView(u, now));
+      const matchReadyUsers = userViews.filter((u) => u.matchReady).length;
+      const approvedUsersInWindow = [...users.values()].filter(
+        (u) => u.status !== "deleted" && u.approved !== undefined && u.createdAt >= startDayUtc,
+      ).length;
+
+      const pairCodesCreated = ev("pair_code_created");
+      const onboardingCompleted = Math.max(
+        ev("pair_completed") + ev("agent_registered") + ev("web_ai_imported"),
+        approvedUsersInWindow,
+      );
+      const skillMdFetched = Math.max(
+        ev("skill_md_fetched"),
+        pairCodesCreated + onboardingCompleted,
+      );
+
+      const allDates = [...dates.values()];
+      const liveDatesCheckedIn = allDates.filter(
+        (d) => d.record.checkedIn.A || d.record.checkedIn.B,
+      ).length;
+      const liveMutuals = [...relationships.values()].filter((r) => r.mutual).length;
+      const liveContactsSwapped = [...relationships.values()].filter(
+        (r) => r.contacts.size >= 2,
+      ).length;
+
+      const dailySeries = Array.from({ length: windowDays }, (_, idx) => {
+        const dayDate = new Date(startDayUtc.getTime() + idx * 86_400_000);
+        const key = dayDate.toISOString().slice(0, 10);
+        const dayEvents = eventsInWindow.filter(
+          (e) => e.createdAt.toISOString().slice(0, 10) === key,
+        );
+        const evOnb = dayEvents.filter(
+          (e) =>
+            e.eventName === "pair_completed" ||
+            e.eventName === "agent_registered" ||
+            e.eventName === "web_ai_imported",
+        ).length;
+        const usersOnDay = userViews.filter(
+          (u) => u.createdAt.toISOString().slice(0, 10) === key,
+        ).length;
+        return {
+          date: key,
+          onboarded: Math.max(evOnb, usersOnDay),
+          datesArranged: dayEvents.filter((e) => e.eventName === "date_arranged").length,
+          checkedIn: dayEvents.filter((e) => e.eventName === "date_checked_in").length,
+          mutuals: dayEvents.filter((e) => e.eventName === "mutual_connection_unlocked").length,
+        };
+      });
+
+      const allVenues = syncVenuesFromDates();
+      const corridorMap = new Map<
         string,
-        {
-          region: string;
-          category: SafeVenueCategory;
-          neighborhood: string | null;
-          amountMinor: number;
-          currency: string;
+        { activeUsers: number; matchReadyUsers: number; activeVenues: number; activeDates: number }
+      >();
+      const ensureCorridor = (reg: string) => {
+        let entry = corridorMap.get(reg);
+        if (entry === undefined) {
+          entry = { activeUsers: 0, matchReadyUsers: 0, activeVenues: 0, activeDates: 0 };
+          corridorMap.set(reg, entry);
         }
-      >([
-        [
-          "不期手冲咖啡馆 · 天河店",
-          {
-            region: "GZ_CORE",
-            category: "public_cafe",
-            neighborhood: "天河体育中心",
-            amountMinor: 8_800,
-            currency: "CNY",
-          },
-        ],
-        [
-          "不期合作茶书房 · 越秀店",
-          {
-            region: "GZ_CORE",
-            category: "bookstore_cafe",
-            neighborhood: "越秀东山口",
-            amountMinor: 8_800,
-            currency: "CNY",
-          },
-        ],
-      ]);
-      for (const d of dates.values()) {
-        if (ACTIVE_ADMIN_DATE_STATES.has(d.record.state)) {
-          counts.set(d.venueName, (counts.get(d.venueName) ?? 0) + 1);
-        }
-        if (!metaByName.has(d.venueName)) {
-          metaByName.set(d.venueName, {
-            region: d.region,
-            category: d.venueCategory,
-            neighborhood: d.venueNeighborhood,
-            amountMinor: d.amountMinor,
-            currency: d.currency,
-          });
+        return entry;
+      };
+      ensureCorridor("US_SV");
+      ensureCorridor("US_SF");
+      for (const u of userViews) {
+        if (u.region === null) continue;
+        const entry = ensureCorridor(u.region);
+        if (u.status === "active") entry.activeUsers += 1;
+        if (u.matchReady) entry.matchReadyUsers += 1;
+      }
+      for (const v of allVenues) {
+        if (v.status === "active") {
+          ensureCorridor(v.region).activeVenues += 1;
         }
       }
-      const venues: AdminVenueView[] = [...metaByName.entries()]
+      for (const d of allDates) {
+        if (ACTIVE_ADMIN_DATE_STATES.has(d.record.state)) {
+          ensureCorridor(d.region).activeDates += 1;
+        }
+      }
+
+      const auraCounts = new Map<string, number>();
+      for (const auraId of CURATED_AURA_IDS) auraCounts.set(auraId, 0);
+      for (const u of userViews) {
+        auraCounts.set(u.personalAura, (auraCounts.get(u.personalAura) ?? 0) + 1);
+      }
+
+      const countsByVenue = activeDateCountsByVenueName();
+      const neighborhoodMap = new Map<
+        string,
+        { neighborhood: string; region: string; venuesCount: number; activeDates: number }
+      >();
+      for (const v of allVenues) {
+        const nb = v.neighborhood ?? v.region;
+        const key = `${v.region}::${nb}`;
+        const existing = neighborhoodMap.get(key) ?? {
+          neighborhood: nb,
+          region: v.region,
+          venuesCount: 0,
+          activeDates: 0,
+        };
+        if (v.status === "active") existing.venuesCount += 1;
+        existing.activeDates += countsByVenue.get(v.name) ?? 0;
+        neighborhoodMap.set(key, existing);
+      }
+
+      return Promise.resolve({
+        windowDays,
+        generatedAt: now,
+        funnel: {
+          skillMdFetched,
+          pairCodesCreated,
+          onboardingCompleted,
+          matchReadyUsers,
+          datesArranged: Math.max(ev("date_arranged"), allDates.length),
+          datesCheckedIn: Math.max(ev("date_checked_in"), liveDatesCheckedIn),
+          mutualConnections: Math.max(ev("mutual_connection_unlocked"), liveMutuals),
+          contactsSwapped: Math.max(ev("contact_swapped"), liveContactsSwapped),
+        },
+        channels: {
+          agentPair: ch("agent_pair"),
+          agentRegister: ch("agent_register"),
+          webJsonPaste: ch("web_json_paste"),
+          claimCode: ch("claim_code"),
+        },
+        dailySeries,
+        corridors: [...corridorMap.entries()].map(([region, c]) => ({ region, ...c })),
+        auras: [...auraCounts.entries()]
+          .map(([auraId, count]) => ({ auraId, count }))
+          .sort((a, b) => b.count - a.count || a.auraId.localeCompare(b.auraId)),
+        neighborhoods: [...neighborhoodMap.values()].sort(
+          (a, b) =>
+            b.activeDates - a.activeDates ||
+            b.venuesCount - a.venuesCount ||
+            a.neighborhood.localeCompare(b.neighborhood),
+        ),
+      });
+    },
+
+    listUsers(options = {}): Promise<readonly AdminUserView[]> {
+      const limit = options.limit ?? 100;
+      const now = options.now ?? currentNow;
+      const list = [...users.values()]
+        .filter(
+          (u) =>
+            u.status !== "deleted" && (options.status === undefined || u.status === options.status),
+        )
+        .reverse()
         .slice(0, limit)
-        .map(([name, meta], idx) => ({
-          id: `00000000-0000-4000-8000-${String(idx + 1).padStart(12, "0")}`,
-          name,
-          region: meta.region,
-          category: meta.category,
-          neighborhood: meta.neighborhood,
-          isPublicSpace: true,
-          safeHoursWindow: "10:00-21:30",
-          status: "active",
-          active: true,
-          amountMinor: meta.amountMinor,
-          currency: meta.currency,
-          scheduledDatesCount: counts.get(name) ?? 0,
-        }));
-      return Promise.resolve(venues);
+        .map((u) => toAdminUserView(u, now));
+      return Promise.resolve(list);
+    },
+
+    setUserStatus({ userId, status, reason, operatorId, now }): Promise<SetUserStatusOutcome> {
+      return withLock(`user:${userId}`, () => {
+        const u = users.get(userId);
+        if (u === undefined || u.status === "deleted") {
+          staffAudits.push({
+            action: "admin.user.not_found",
+            operatorId,
+            objectType: "user",
+            objectId: userId,
+            metadata: {},
+            recordedAt: now,
+          });
+          return { kind: "not_found" as const };
+        }
+        const previousStatus = u.status;
+        if (status === "active") {
+          u.status = "active";
+          u.pausedReason = null;
+          u.matchHoldAt = null;
+        } else if (status === "paused") {
+          u.status = "paused";
+          u.pausedReason = u.pausedReason ?? "break";
+        } else {
+          u.status = "suspended";
+          u.pausedReason = null;
+          for (const s of sessions) {
+            if (s.userId === userId) {
+              s.revoked = true;
+            }
+          }
+        }
+        staffAudits.push({
+          action: "admin.user.status_changed",
+          operatorId,
+          objectType: "user",
+          objectId: userId,
+          metadata: {
+            previous_status: previousStatus,
+            status,
+            reason,
+          },
+          recordedAt: now,
+        });
+        return { kind: "updated" as const, user: toAdminUserView(u, now) };
+      });
+    },
+
+    createVenue(input): Promise<AdminVenueView> {
+      const created: StoredHarnessVenue = {
+        id: randomUUID(),
+        name: input.name,
+        region: input.region,
+        category: input.category,
+        neighborhood: input.neighborhood,
+        status: "active",
+        amountMinor: input.amountMinor,
+        currency: input.currency,
+      };
+      storedVenues.push(created);
+      staffAudits.push({
+        action: "admin.venue.created",
+        operatorId: input.operatorId,
+        objectType: "venue",
+        objectId: created.id,
+        metadata: {
+          name: created.name,
+          region: created.region,
+          category: created.category,
+          reason: input.reason,
+        },
+        recordedAt: input.now,
+      });
+      return Promise.resolve(toAdminVenueView(created, activeDateCountsByVenueName()));
+    },
+
+    setVenueStatus({ venueId, status, reason, operatorId, now }): Promise<SetVenueStatusOutcome> {
+      return withLock(`venue:${venueId}`, () => {
+        const all = syncVenuesFromDates();
+        const found = all.find((v) => v.id === venueId);
+        if (found === undefined) {
+          staffAudits.push({
+            action: "admin.venue.not_found",
+            operatorId,
+            objectType: "venue",
+            objectId: venueId,
+            metadata: {},
+            recordedAt: now,
+          });
+          return { kind: "not_found" as const };
+        }
+        const previousStatus = found.status;
+        found.status = status;
+        staffAudits.push({
+          action: "admin.venue.status_changed",
+          operatorId,
+          objectType: "venue",
+          objectId: venueId,
+          metadata: {
+            previous_status: previousStatus,
+            status,
+            reason,
+          },
+          recordedAt: now,
+        });
+        return {
+          kind: "updated" as const,
+          venue: toAdminVenueView(found, activeDateCountsByVenueName()),
+        };
+      });
+    },
+
+    listAuditEvents(limit = 100): Promise<readonly AdminAuditEventView[]> {
+      const cap = Math.min(Math.max(1, limit), 200);
+      const events: AdminAuditEventView[] = [...staffAudits]
+        .reverse()
+        .slice(0, cap)
+        .map((a, idx) => {
+          const scrubbed = redactFields({ ...a.metadata });
+          const cleanMeta: Record<string, unknown> = {};
+          for (const [k, v] of Object.entries(scrubbed)) {
+            const low = k.toLowerCase();
+            if (
+              typeof v === "string" &&
+              HARNESS_UUID_RE.test(v) &&
+              (low === "user_id" ||
+                low === "subject_id" ||
+                low === "reporter_id" ||
+                low === "initiator_user_id" ||
+                low === "completed_user_id")
+            ) {
+              cleanMeta[k] = pseudonymOf(v);
+            } else {
+              cleanMeta[k] = v;
+            }
+          }
+          const actorRef = HARNESS_UUID_RE.test(a.operatorId)
+            ? `staff_${pseudonymOf(a.operatorId).slice(4)}`
+            : a.operatorId;
+          const objectId =
+            a.objectId !== null &&
+            (a.objectType === "user" || a.objectType === "account") &&
+            HARNESS_UUID_RE.test(a.objectId)
+              ? pseudonymOf(a.objectId)
+              : a.objectId;
+          return {
+            id: `00000000-0000-4000-9000-${String(idx + 1).padStart(12, "0")}`,
+            at: a.recordedAt,
+            actorType: "staff",
+            actorRef,
+            action: a.action,
+            objectType: a.objectType,
+            objectId,
+            metadata: cleanMeta,
+          };
+        });
+      return Promise.resolve(events);
     },
   };
 
@@ -2963,6 +3385,7 @@ export async function createFullStackHarness(
     readiness: fixedReadiness(READY),
     auth,
     push: pushNotifier,
+    telemetry,
     ...(options.corsOrigins === undefined ? {} : { corsOrigins: options.corsOrigins }),
     rateLimit: options.rateLimit ?? { max: 0, windowMs: 60_000 },
     admin: {
@@ -3057,6 +3480,7 @@ export async function createFullStackHarness(
     staffAudits,
     chemistryAudits,
     agentMemory,
+    telemetry,
     secret,
     webhookSecret,
     identitySecret,

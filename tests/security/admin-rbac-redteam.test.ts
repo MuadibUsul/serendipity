@@ -40,7 +40,7 @@ async function signInUser(h: FullStackHarness, rawPhone: string) {
 }
 
 describe("Staff / Admin RBAC red-team, PII airgap, push lock-screen privacy & Idempotency-Key defenses", () => {
-  it("enforces fail-closed RBAC across all 7 /v1/admin/* endpoints: unauth -> 401, C-end JWT -> 403, expired staff JWT -> 401, bad operator token -> 401, missing/short audit reason -> 400", async () => {
+  it("enforces fail-closed RBAC across all 14 /v1/admin/* endpoints: unauth -> 401, C-end JWT -> 403, expired staff JWT -> 401, bad operator token -> 401, missing/short audit reason -> 400", async () => {
     const OPERATOR_TOKEN = "op_prod_redteam_token_high_entropy_36_bytes";
     const dummyDateId = randomUUID();
     const dummyReportId = randomUUID();
@@ -76,13 +76,17 @@ describe("Staff / Admin RBAC red-team, PII airgap, push lock-screen privacy & Id
     // Also test a staff-UUID-configured prod harness for staff JWT + expired staff JWT
     const preprovisionedStaffId = "99999999-9999-4999-8999-999999999999";
 
+    const dummyVenueId = randomUUID();
+    const dummyUserId = randomUUID();
+
     const adminEndpoints: {
-      method: "GET" | "POST";
+      method: "GET" | "POST" | "PATCH";
       url: string;
       payload?: Record<string, unknown>;
     }[] = [
       { method: "GET", url: "/v1/admin/me" },
       { method: "GET", url: "/v1/admin/overview" },
+      { method: "GET", url: "/v1/admin/analytics?days=7" },
       { method: "GET", url: "/v1/admin/reports" },
       {
         method: "POST",
@@ -96,6 +100,36 @@ describe("Staff / Admin RBAC red-team, PII airgap, push lock-screen privacy & Id
         payload: { reason: "合作门店突发断电无条件退款" },
       },
       { method: "GET", url: "/v1/admin/venues" },
+      {
+        method: "POST",
+        url: "/v1/admin/venues",
+        payload: {
+          name: "Blue Bottle Coffee · University Ave",
+          region: "US_SV",
+          neighborhood: "Palo Alto",
+          category: "public_cafe",
+          latitude: 37.445,
+          longitude: -122.161,
+          reason: "Onboarded verified Palo Alto cafe partner",
+        },
+      },
+      {
+        method: "POST",
+        url: `/v1/admin/venues/${dummyVenueId}/status`,
+        payload: { status: "suspended", reason: "Temporary remodeling for daytime seating" },
+      },
+      {
+        method: "PATCH",
+        url: `/v1/admin/venues/${dummyVenueId}`,
+        payload: { status: "active", reason: "Daytime seating verified and reopened" },
+      },
+      { method: "GET", url: "/v1/admin/users" },
+      {
+        method: "POST",
+        url: `/v1/admin/users/${dummyUserId}/status`,
+        payload: { status: "paused", reason: "Temporary pause requested during ops review" },
+      },
+      { method: "GET", url: "/v1/admin/audit-events" },
     ];
 
     // 1. Unauthenticated requests -> 401 unauthenticated across every admin route
@@ -483,39 +517,60 @@ describe("Staff / Admin RBAC red-team, PII airgap, push lock-screen privacy & Id
     expect(repRes.statusCode).toBe(202);
 
     // Query EVERY /v1/admin/* read surface and assert ZERO PII leakage!
-    const [overviewRes, reportsRes, datesRes, venuesRes] = await Promise.all([
-      h.api.app.inject({
-        method: "GET",
-        url: "/v1/admin/overview",
-        headers: { authorization: `Bearer ${OPERATOR_TOKEN}` },
-      }),
-      h.api.app.inject({
-        method: "GET",
-        url: "/v1/admin/reports",
-        headers: { authorization: `Bearer ${OPERATOR_TOKEN}` },
-      }),
-      h.api.app.inject({
-        method: "GET",
-        url: "/v1/admin/dates",
-        headers: { authorization: `Bearer ${OPERATOR_TOKEN}` },
-      }),
-      h.api.app.inject({
-        method: "GET",
-        url: "/v1/admin/venues",
-        headers: { authorization: `Bearer ${OPERATOR_TOKEN}` },
-      }),
-    ]);
+    const [overviewRes, analyticsRes, reportsRes, datesRes, venuesRes, usersRes, auditsRes] =
+      await Promise.all([
+        h.api.app.inject({
+          method: "GET",
+          url: "/v1/admin/overview",
+          headers: { authorization: `Bearer ${OPERATOR_TOKEN}` },
+        }),
+        h.api.app.inject({
+          method: "GET",
+          url: "/v1/admin/analytics?days=7",
+          headers: { authorization: `Bearer ${OPERATOR_TOKEN}` },
+        }),
+        h.api.app.inject({
+          method: "GET",
+          url: "/v1/admin/reports",
+          headers: { authorization: `Bearer ${OPERATOR_TOKEN}` },
+        }),
+        h.api.app.inject({
+          method: "GET",
+          url: "/v1/admin/dates",
+          headers: { authorization: `Bearer ${OPERATOR_TOKEN}` },
+        }),
+        h.api.app.inject({
+          method: "GET",
+          url: "/v1/admin/venues",
+          headers: { authorization: `Bearer ${OPERATOR_TOKEN}` },
+        }),
+        h.api.app.inject({
+          method: "GET",
+          url: "/v1/admin/users",
+          headers: { authorization: `Bearer ${OPERATOR_TOKEN}` },
+        }),
+        h.api.app.inject({
+          method: "GET",
+          url: "/v1/admin/audit-events",
+          headers: { authorization: `Bearer ${OPERATOR_TOKEN}` },
+        }),
+      ]);
 
     expect(overviewRes.statusCode).toBe(200);
+    expect(analyticsRes.statusCode).toBe(200);
     expect(reportsRes.statusCode).toBe(200);
     expect(datesRes.statusCode).toBe(200);
     expect(venuesRes.statusCode).toBe(200);
+    expect(usersRes.statusCode).toBe(200);
+    expect(auditsRes.statusCode).toBe(200);
 
     const combinedAdminJson = [
       overviewRes.body,
+      analyticsRes.body,
       reportsRes.body,
       datesRes.body,
       venuesRes.body,
+      auditsRes.body,
     ].join("\n");
 
     for (const forbiddenSecret of [
@@ -533,6 +588,22 @@ describe("Staff / Admin RBAC red-team, PII airgap, push lock-screen privacy & Id
       SECRET_REPORT_DETAILS,
     ]) {
       expect(combinedAdminJson).not.toContain(forbiddenSecret);
+    }
+
+    // /v1/admin/users includes user `id` + `user_ref` for status controls, while strictly omitting all PII
+    for (const forbiddenUserSecret of [
+      ALICE_PHONE,
+      "13812345678",
+      BOB_PHONE,
+      "13987654321",
+      SECRET_CHAT_TEXT,
+      "secret_private_wx_998877",
+      SECRET_CONTACT_VALUE,
+      SECRET_KYC_NAME,
+      SECRET_KYC_ID_NUMBER,
+      SECRET_REPORT_DETAILS,
+    ]) {
+      expect(usersRes.body).not.toContain(forbiddenUserSecret);
     }
 
     // Confirm pseudonymous `usr_<10hex>` references ARE used cleanly
@@ -596,5 +667,217 @@ describe("Staff / Admin RBAC red-team, PII airgap, push lock-screen privacy & Id
     expect(serializedPushes).not.toContain("13812345678");
     expect(serializedPushes).not.toContain(alice.user_id);
     expect(serializedPushes).not.toContain(bob.user_id);
+  });
+
+  it("captures privacy-safe onboarding & date funnel telemetry into /v1/admin/analytics and revokes live sessions on admin user suspension", async () => {
+    const OPERATOR_TOKEN = "op_telemetry_and_ops_control_token_36_bytes";
+    harness = await createFullStackHarness({
+      env: "prod",
+      operatorTokens: [OPERATOR_TOKEN],
+    });
+    const h = harness;
+    const opHeaders = { authorization: `Bearer ${OPERATOR_TOKEN}` };
+
+    // 1. Fetch skill.md + register via OpenClaw agent + import BYO-AI JSON
+    const skillRes = await h.api.app.inject({
+      method: "GET",
+      url: "/v1/agent/skill.md",
+    });
+    expect(skillRes.statusCode).toBe(200);
+
+    const agentReg = await h.api.app.inject({
+      method: "POST",
+      url: "/v1/agent/register",
+      payload: {
+        agent_name: "openclaw",
+        profile: {
+          birth_year: 1998,
+          gender: "woman",
+          seeking: ["man"],
+          intent: "long_term",
+          city: "US_SV",
+          interests: ["books", "coffee", "hiking"],
+          aura: "golden_hour_optimist",
+          availability: [{ day: "sat", from: "14:00", to: "17:00" }],
+        },
+      },
+    });
+    expect(agentReg.statusCode).toBe(200);
+    const regBody = agentReg.json<{
+      user_id: string;
+      agent_token: string;
+      claim_code: string;
+    }>();
+
+    // Redeem claim code on mobile
+    const claimRes = await h.api.app.inject({
+      method: "POST",
+      url: "/v1/agent/claim",
+      payload: { claim_code: regBody.claim_code },
+    });
+    expect(claimRes.statusCode).toBe(200);
+    const claimedSession = claimRes.json<{ access_token: string; user_id: string }>();
+
+    // Second user signs in via OTP and pastes BYO-AI JSON -> approves draft
+    const webUser = await signInUser(h, "+14155550199");
+    const webImport = await h.api.app.inject({
+      method: "POST",
+      url: "/v1/interview/import-external",
+      headers: { authorization: `Bearer ${webUser.access_token}` },
+      payload: {
+        source: "chatgpt",
+        aura: "velvet_archivist",
+        raw_text: JSON.stringify({
+          "self.city_region": "US_SF",
+          "self.gender": "man",
+          "seeking.genders": ["woman"],
+          "self.birth_year": 1997,
+          "self.relationship_goal": "long_term",
+          "seeking.relationship_goals": ["long_term"],
+          "self.availability": [{ day: "sun", from: "11:00", to: "15:00" }],
+          "seeking.age_range": { min: 25, max: 35 },
+          "date.budget_per_person": { currency: "USD", max_minor: 3500 },
+        }),
+      },
+    });
+    expect(webImport.statusCode).toBe(200);
+    const importedKeys = webImport.json<{ imported_keys: string[] }>().imported_keys;
+    const confirmWeb = await h.api.app.inject({
+      method: "PATCH",
+      url: "/v1/profile/draft/facts",
+      headers: { authorization: `Bearer ${webUser.access_token}` },
+      payload: {
+        facts: importedKeys.map((key) => ({ key, confirm: true })),
+      },
+    });
+    expect(confirmWeb.statusCode).toBe(200);
+    const approveWeb = await h.api.app.inject({
+      method: "POST",
+      url: "/v1/profile/draft/approve",
+      headers: { authorization: `Bearer ${webUser.access_token}` },
+    });
+    expect(approveWeb.statusCode).toBe(200);
+
+    // Zero PII in stored telemetry events (no claim_code, no phone, no tokens)
+    const rawTelemetry = JSON.stringify(h.telemetry.events);
+    expect(rawTelemetry).not.toContain(regBody.claim_code);
+    expect(rawTelemetry).not.toContain("+14155550199");
+    expect(rawTelemetry).not.toContain(claimedSession.access_token);
+
+    // 2. Verify /v1/admin/analytics reflects live funnel & channels
+    const analytics = await h.api.app.inject({
+      method: "GET",
+      url: "/v1/admin/analytics?days=7",
+      headers: opHeaders,
+    });
+    expect(analytics.statusCode).toBe(200);
+    const analyticsBody = analytics.json<{
+      window_days: number;
+      funnel: {
+        skill_md_fetched: number;
+        onboarding_completed: number;
+        match_ready_users: number;
+      };
+      channels: Record<string, number>;
+    }>();
+    expect(analyticsBody.window_days).toBe(7);
+    expect(analyticsBody.funnel.skill_md_fetched).toBeGreaterThanOrEqual(1);
+    expect(analyticsBody.funnel.onboarding_completed).toBe(2);
+    expect(analyticsBody.funnel.match_ready_users).toBe(2);
+    expect(analyticsBody.channels).toMatchObject({
+      agent_register: 1,
+      web_json_paste: 1,
+      claim_code: 1,
+    });
+
+    // Verify Prometheus counter incremented
+    const metricsRes = await h.api.app.inject({ method: "GET", url: "/metrics" });
+    expect(metricsRes.body).toContain(
+      'serendipity_onboarding_events_total{event="skill_md_fetched"} 1',
+    );
+    expect(metricsRes.body).toContain(
+      'serendipity_onboarding_events_total{event="agent_registered"} 1',
+    );
+    expect(metricsRes.body).toContain(
+      'serendipity_onboarding_events_total{event="web_ai_imported"} 1',
+    );
+
+    // 3. Create a safe public venue & suspend it, then suspend user and verify session revocation!
+    const createVenueRes = await h.api.app.inject({
+      method: "POST",
+      url: "/v1/admin/venues",
+      headers: opHeaders,
+      payload: {
+        name: "Sightglass Coffee · SoMa Roastery",
+        region: "US_SF",
+        neighborhood: "SoMa",
+        address: "270 7th St, San Francisco, CA",
+        category: "public_cafe",
+        latitude: 37.777,
+        longitude: -122.4086,
+        amount_minor: 1_800,
+        currency: "USD",
+        reason: "Added flagship daytime SF roastery for weekend corridor dates",
+      },
+    });
+    expect(createVenueRes.statusCode).toBe(201);
+    const createdVenueId = createVenueRes.json<{ venue: { id: string } }>().venue.id;
+
+    const venueStatusRes = await h.api.app.inject({
+      method: "POST",
+      url: `/v1/admin/venues/${createdVenueId}/status`,
+      headers: opHeaders,
+      payload: {
+        status: "suspended",
+        reason: "Private event buyout this Saturday afternoon",
+      },
+    });
+    expect(venueStatusRes.statusCode).toBe(200);
+
+    // User's session works BEFORE admin suspension
+    const homeBefore = await h.api.app.inject({
+      method: "GET",
+      url: "/v1/home",
+      headers: { authorization: `Bearer ${claimedSession.access_token}` },
+    });
+    expect(homeBefore.statusCode).toBe(200);
+
+    // Suspend user via POST /v1/admin/users/:id/status -> revokes active sessions!
+    const suspendUserRes = await h.api.app.inject({
+      method: "POST",
+      url: `/v1/admin/users/${claimedSession.user_id}/status`,
+      headers: opHeaders,
+      payload: {
+        status: "suspended",
+        reason: "Confirmed policy violation reported by venue host",
+      },
+    });
+    expect(suspendUserRes.statusCode).toBe(200);
+
+    const homeAfter = await h.api.app.inject({
+      method: "GET",
+      url: "/v1/home",
+      headers: { authorization: `Bearer ${claimedSession.access_token}` },
+    });
+    expect(homeAfter.statusCode).toBe(401);
+
+    // Audit feed records all 3 mutations with pseudonymized user_ref (`usr_<10hex>`)
+    const auditsRes = await h.api.app.inject({
+      method: "GET",
+      url: "/v1/admin/audit-events?limit=10",
+      headers: opHeaders,
+    });
+    expect(auditsRes.statusCode).toBe(200);
+    expect(auditsRes.body).not.toContain(claimedSession.user_id);
+    const auditActions = auditsRes
+      .json<{ events: { action: string }[] }>()
+      .events.map((e) => e.action);
+    expect(auditActions).toEqual(
+      expect.arrayContaining([
+        "admin.user.status_changed",
+        "admin.venue.status_changed",
+        "admin.venue.created",
+      ]),
+    );
   });
 });

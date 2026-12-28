@@ -4,11 +4,15 @@ import { REPORT_STATES, effectOf, riskOf } from "@serendipity/safety";
 import type { Category, Decision, ReportState, Risk } from "@serendipity/safety";
 
 import type {
+  AdminAnalyticsResponse,
+  AdminAuditEventWireItem,
+  AdminCreateVenueInput,
   AdminDateWireItem,
   AdminLiveSnapshot,
   AdminOverviewResponse,
   AdminReportDecision,
   AdminReportWireItem,
+  AdminUserWireItem,
   AdminVenueWireItem,
   SafeVenueCategory,
 } from "./api.js";
@@ -25,6 +29,21 @@ export const SAFE_VENUE_CATEGORIES = [
 
 export const SUPPORTED_CURRENCIES = ["USD", "CAD", "CNY"] as const;
 export type SupportedCurrency = (typeof SUPPORTED_CURRENCIES)[number];
+
+export const SUPPORTED_REGIONS = ["US_SV", "US_SF", "US_NYC", "CA_TOR"] as const;
+export type SupportedRegion = (typeof SUPPORTED_REGIONS)[number];
+
+export const CURATED_PERSONAL_AURAS = [
+  "coastal_mist",
+  "alpine_sage",
+  "warm_linen",
+  "dusk_iris",
+  "fjord_teal",
+  "terracotta_clay",
+  "rose_quartz",
+  "moonlit_graphite",
+] as const;
+export type CuratedAuraId = (typeof CURATED_PERSONAL_AURAS)[number];
 
 export const SAFE_HOURS_WINDOW_LABEL = "10:00–21:30";
 
@@ -43,11 +62,89 @@ export function safeVenueCategoryLabel(category: SafeVenueCategory): string {
   }
 }
 
+export function formatAuraLabel(auraId: string | null | undefined): string {
+  if (auraId === null || auraId === undefined || auraId.trim() === "") {
+    return "Unassigned Aura";
+  }
+  switch (auraId.trim().toLowerCase()) {
+    case "coastal_mist":
+      return "Coastal Mist";
+    case "alpine_sage":
+      return "Alpine Sage";
+    case "warm_linen":
+      return "Warm Linen";
+    case "dusk_iris":
+      return "Dusk Iris";
+    case "fjord_teal":
+      return "Fjord Teal";
+    case "terracotta_clay":
+      return "Terracotta Clay";
+    case "rose_quartz":
+      return "Rose Quartz";
+    case "moonlit_graphite":
+      return "Moonlit Graphite";
+    default:
+      return auraId
+        .trim()
+        .split(/[_-]+/)
+        .filter((part) => part !== "")
+        .map((part) => part.slice(0, 1).toUpperCase() + part.slice(1).toLowerCase())
+        .join(" ");
+  }
+}
+
+export function auraBadgeClass(auraId: string | null | undefined): string {
+  if (auraId === null || auraId === undefined) return "aura-badge";
+  const clean = auraId.trim().toLowerCase();
+  if ((CURATED_PERSONAL_AURAS as readonly string[]).includes(clean)) {
+    return `aura-badge aura-badge--${clean}`;
+  }
+  return "aura-badge";
+}
+
+export function formatChannelLabel(channel: string | null | undefined): string {
+  if (channel === null || channel === undefined || channel.trim() === "") {
+    return "Direct / Legacy";
+  }
+  switch (channel.trim().toLowerCase()) {
+    case "agent_pair":
+      return "1-Line Agent Pair";
+    case "agent_register":
+      return "Agent Register";
+    case "web_json_paste":
+      return "Web AI JSON Paste";
+    case "claim_code":
+      return "6-Char Claim Code";
+    default:
+      return channel.trim();
+  }
+}
+
+export function formatRegionLabel(region: string | null | undefined): string {
+  if (region === null || region === undefined || region.trim() === "") {
+    return "Unassigned";
+  }
+  switch (region.trim().toUpperCase()) {
+    case "US_SV":
+      return "US_SV · Silicon Valley";
+    case "US_SF":
+      return "US_SF · San Francisco";
+    case "US_NYC":
+      return "US_NYC · New York City";
+    case "CA_TOR":
+      return "CA_TOR · Toronto";
+    default:
+      return region.trim();
+  }
+}
+
 export const ADMIN_VIEWS = ["overview", "dates", "venues", "safety", "users", "system"] as const;
 export type AdminView = (typeof ADMIN_VIEWS)[number];
 
 export const ACCOUNT_STATUSES = ["pending", "active", "paused", "suspended", "deleted"] as const;
 export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
+
+export type UserFilter = "ALL" | AccountStatus;
 
 export const DATE_FILTER_OPTIONS = [
   "ALL",
@@ -80,6 +177,11 @@ export interface AdminDateRow {
 export interface AdminVenueRow {
   readonly id: string;
   readonly name: string;
+  readonly region?: string;
+  readonly neighborhood?: string | null;
+  readonly address?: string | null;
+  readonly latitude?: number;
+  readonly longitude?: number;
   readonly hood: string;
   readonly category: SafeVenueCategory;
   readonly isPublicSpace: boolean;
@@ -112,6 +214,12 @@ export interface AdminSafetyRow {
 
 export interface AdminUserRow {
   readonly id: string;
+  readonly userRef: string;
+  readonly region: string;
+  readonly onboardingChannel: string;
+  readonly personalAura: string | null;
+  readonly matchReady: boolean;
+  readonly createdAtIso: string | null;
   readonly maskedPhone: string;
   readonly kycVerified: boolean;
   readonly accountStatus: AccountStatus;
@@ -151,6 +259,11 @@ export type SensitiveOpsCommand =
       readonly venueId: string;
     }
   | {
+      readonly kind: "venue_status";
+      readonly venueId: string;
+      readonly nextStatus: "active" | "suspended" | "closed";
+    }
+  | {
       readonly kind: "safety_decision";
       readonly ticketId: string;
       readonly decision: SafetyOpsAction;
@@ -178,6 +291,8 @@ export interface AdminState {
   readonly view: AdminView;
   readonly search: string;
   readonly dateFilter: DateFilter;
+  readonly userFilter: UserFilter;
+  readonly analyticsDays: number;
   readonly dates: readonly AdminDateRow[];
   readonly venues: readonly AdminVenueRow[];
   readonly safety: readonly AdminSafetyRow[];
@@ -185,6 +300,7 @@ export interface AdminState {
   readonly flags: readonly FeatureFlagRow[];
   readonly auditLog: readonly OpsAuditEntry[];
   readonly liveOverview: AdminOverviewResponse | null;
+  readonly liveAnalytics: AdminAnalyticsResponse | null;
   readonly lastSyncedIso: string | null;
   readonly loadingLive: boolean;
 }
@@ -200,37 +316,38 @@ export const WEEKLY_DATES_SERIES = [
 ] as const;
 
 export const NEIGHBORHOOD_BALANCE = [
-  { name: "The Mission", pct: 92, count: "184 verified" },
-  { name: "Hayes Valley", pct: 81, count: "146 verified" },
-  { name: "North Beach", pct: 68, count: "112 verified" },
-  { name: "Palo Alto", pct: 57, count: "89 verified" },
-  { name: "Oakland / Temescal", pct: 49, count: "74 verified" },
+  { name: "Palo Alto · US_SV", pct: 88, count: "4 venues · 18 active dates" },
+  { name: "Hayes Valley · US_SF", pct: 81, count: "3 venues · 14 active dates" },
+  { name: "SoMa · US_SF", pct: 74, count: "3 venues · 11 active dates" },
+  { name: "Mountain View · US_SV", pct: 62, count: "3 venues · 9 active dates" },
+  { name: "The Mission · US_SF", pct: 56, count: "3 venues · 8 active dates" },
 ] as const;
 
 export const PROVIDER_CATALOG = [
   {
-    name: "Socratic Voice, Subtext & BYO-AI v2 Adapter",
-    detail: "Projective interview + sanitized ChatGPT/Claude blind-spot distillation",
+    name: "1-Line Skill.md & Zero-PII Personal AI Onboarding",
+    detail: "Passwordless ChatGPT / Claude / Agent connect, Web AI JSON paste & 6-char claim codes",
   },
   {
-    name: "Latent Soulmate & 8D Bayesian Memory Engine",
-    detail: "3-round A2A micro-date rehearsal, Kalman posteriors & global cohort solver",
+    name: "5-Layer Latent Soulmate & 8D Bayesian Memory Engine",
+    detail: "3-round counterfactual micro-date rehearsal, Kalman posteriors & global cohort solver",
   },
   {
-    name: "Licensed SMS OTP Gateway (+1 & +86)",
-    detail: "Rate-limited challenge issuance & keyed phone hashes",
+    name: "120-Exchange Cultural Spy-Craft Canon",
+    detail:
+      "12 taste domains · in-person call-and-response countersigns & double-blind contact swap",
   },
   {
-    name: "18+ KYC Identity Verification",
-    detail: "Signed webhook attestation · zero raw ID storage",
+    name: "18+ Attestation & Zero-Raw-PII Identity",
+    detail: "Pseudonymous usr_<10hex> references · tab-scoped RBAC operator credentials",
   },
   {
     name: "AA Per-Person Venue Payments (USD/CAD/CNY)",
-    detail: "Idempotent checkout orders, signed webhooks & tiered refunds",
+    detail: "Idempotent checkout orders, signed webhooks & 100% force-majeure refunds",
   },
   {
     name: "Safe Public Venues (10:00–21:30) & Check-In",
-    detail: "DB-enforced public spaces & arrival code before in-person reveal",
+    detail: "DB-enforced US_SV & US_SF bookshops, museum cafés & roasters · zero midnight dates",
   },
 ] as const;
 
@@ -247,7 +364,7 @@ const DEFAULT_FLAGS: readonly FeatureFlagRow[] = [
   },
   {
     key: "FEATURE_LIVE_CHAT",
-    label: "Post-Date Mutual Chat & Daily Card",
+    label: "Post-Date Double-Blind Contact Swap",
     enabled: true,
   },
   {
@@ -282,6 +399,8 @@ export function createEmptyLiveAdminState(): AdminState {
     view: "overview",
     search: "",
     dateFilter: "ALL",
+    userFilter: "ALL",
+    analyticsDays: 7,
     dates: [],
     venues: [],
     safety: [],
@@ -289,6 +408,7 @@ export function createEmptyLiveAdminState(): AdminState {
     flags: DEFAULT_FLAGS,
     auditLog: [],
     liveOverview: null,
+    liveAnalytics: null,
     lastSyncedIso: null,
     loadingLive: false,
   };
@@ -299,12 +419,14 @@ export function createInitialAdminState(): AdminState {
     view: "overview",
     search: "",
     dateFilter: "ALL",
+    userFilter: "ALL",
+    analyticsDays: 7,
     dates: [
       {
         id: "DT-9412",
-        time: "Sat · 6:30 PM PT",
-        venue: "Ritual Coffee Roasters · The Mission",
-        venueCategory: "public_cafe",
+        time: "Sat · 3:00 PM PT",
+        venue: "Books Inc. Palo Alto · US_SV",
+        venueCategory: "bookstore_cafe",
         isPublicSpace: true,
         safeHoursVerified: true,
         currency: "USD",
@@ -313,7 +435,7 @@ export function createInitialAdminState(): AdminState {
       },
       {
         id: "DT-9418",
-        time: "Sat · 7:00 PM PT",
+        time: "Sat · 4:30 PM PT",
         venue: "Blue Bottle · Hayes Valley",
         venueCategory: "public_cafe",
         isPublicSpace: true,
@@ -347,7 +469,7 @@ export function createInitialAdminState(): AdminState {
       {
         id: "DT-9399",
         time: "Fri · 6:00 PM PT",
-        venue: "Andytown · Outer Sunset",
+        venue: "Verve Coffee · Palo Alto",
         venueCategory: "public_cafe",
         isPublicSpace: true,
         safeHoursVerified: true,
@@ -359,9 +481,12 @@ export function createInitialAdminState(): AdminState {
     venues: [
       {
         id: "VN-01",
-        name: "Ritual Coffee Roasters",
-        hood: "The Mission, SF",
-        category: "public_cafe",
+        name: "Books Inc. Palo Alto",
+        region: "US_SV",
+        neighborhood: "Downtown Palo Alto",
+        address: "317 University Ave, Palo Alto, CA",
+        hood: "Downtown Palo Alto · US_SV",
+        category: "bookstore_cafe",
         isPublicSpace: true,
         safeHoursWindow: SAFE_HOURS_WINDOW_LABEL,
         currency: "USD",
@@ -370,11 +495,14 @@ export function createInitialAdminState(): AdminState {
         packageName: "Pour-Over & Pastry for Two",
         dietary: ["Vegan", "Oat Milk"],
         active: true,
+        venueStatus: "active",
       },
       {
         id: "VN-02",
         name: "Blue Bottle Kiosk",
-        hood: "Hayes Valley, SF",
+        region: "US_SF",
+        neighborhood: "Hayes Valley",
+        hood: "Hayes Valley · US_SF",
         category: "public_cafe",
         isPublicSpace: true,
         safeHoursWindow: SAFE_HOURS_WINDOW_LABEL,
@@ -384,11 +512,14 @@ export function createInitialAdminState(): AdminState {
         packageName: "Afternoon Espresso Tasting",
         dietary: ["Gluten-Free", "Vegan"],
         active: true,
+        venueStatus: "active",
       },
       {
         id: "VN-03",
         name: "SFMOMA Café 5",
-        hood: "SoMa, SF",
+        region: "US_SF",
+        neighborhood: "SoMa",
+        hood: "SoMa · US_SF",
         category: "museum_cafe",
         isPublicSpace: true,
         safeHoursWindow: SAFE_HOURS_WINDOW_LABEL,
@@ -398,25 +529,31 @@ export function createInitialAdminState(): AdminState {
         packageName: "Artisan Bakery & Tea Table",
         dietary: ["Vegetarian", "Nut-Free"],
         active: true,
+        venueStatus: "active",
       },
       {
         id: "VN-04",
-        name: "City Lights Bookstore Café",
-        hood: "North Beach, SF",
-        category: "bookstore_cafe",
+        name: "Red Rock Coffee",
+        region: "US_SV",
+        neighborhood: "Mountain View",
+        hood: "Mountain View · US_SV",
+        category: "public_cafe",
         isPublicSpace: true,
         safeHoursWindow: SAFE_HOURS_WINDOW_LABEL,
         currency: "USD",
         priceUsd: 34,
         priceFormatted: "$34.00",
-        packageName: "Classic Espresso & Tiramisu",
+        packageName: "Classic Espresso & Pastry",
         dietary: ["Vegetarian"],
         active: true,
+        venueStatus: "active",
       },
       {
         id: "VN-05",
         name: "Fairmont Lobby Lounge",
-        hood: "Vancouver, BC",
+        region: "CA_TOR",
+        neighborhood: "Downtown Toronto",
+        hood: "Downtown Toronto · CA_TOR",
         category: "hotel_lounge",
         isPublicSpace: true,
         safeHoursWindow: SAFE_HOURS_WINDOW_LABEL,
@@ -426,6 +563,7 @@ export function createInitialAdminState(): AdminState {
         packageName: "Afternoon Tea Table for Two",
         dietary: ["Vegan", "Gluten-Free"],
         active: false,
+        venueStatus: "suspended",
       },
     ],
     safety: [
@@ -442,7 +580,7 @@ export function createInitialAdminState(): AdminState {
         id: "SF-305",
         category: "no_show",
         risk: riskOf("no_show"),
-        context: "DT-9380 · North Beach",
+        context: "DT-9380 · Palo Alto",
         reportedUserId: "USR-4819",
         status: "open",
         lastDecisionNote: null,
@@ -451,24 +589,36 @@ export function createInitialAdminState(): AdminState {
         id: "SF-299",
         category: "fake_identity",
         risk: riskOf("fake_identity"),
-        context: "USR-4821 · KYC escalation",
+        context: "USR-4821 · Age verification escalation",
         reportedUserId: "USR-4821",
         status: "actioned",
-        lastDecisionNote: "Held pending Stripe Identity verification retry",
+        lastDecisionNote: "Held pending attestation retry",
       },
     ],
     users: [
       {
         id: "USR-APPLE-REVIEW",
-        maskedPhone: "+1 (415) ***-0000",
+        userRef: "USR-APPLE-REVIEW",
+        region: "US_SV",
+        onboardingChannel: "agent_pair",
+        personalAura: "coastal_mist",
+        matchReady: true,
+        createdAtIso: "2026-12-15T18:00:00.000Z",
+        maskedPhone: "Pseudonymous Ref",
         kycVerified: true,
         accountStatus: "active",
         completedDates: 2,
-        note: "App Review Demo",
+        note: "Store Review Demo",
       },
       {
         id: "USR-4812",
-        maskedPhone: "+1 (415) ***-8821",
+        userRef: "USR-4812",
+        region: "US_SF",
+        onboardingChannel: "web_json_paste",
+        personalAura: "dusk_iris",
+        matchReady: false,
+        createdAtIso: "2026-12-16T19:00:00.000Z",
+        maskedPhone: "Pseudonymous Ref",
         kycVerified: true,
         accountStatus: "paused",
         completedDates: 4,
@@ -476,7 +626,13 @@ export function createInitialAdminState(): AdminState {
       },
       {
         id: "USR-4819",
-        maskedPhone: "+1 (650) ***-3104",
+        userRef: "USR-4819",
+        region: "US_SV",
+        onboardingChannel: "agent_register",
+        personalAura: "alpine_sage",
+        matchReady: false,
+        createdAtIso: "2026-12-17T20:00:00.000Z",
+        maskedPhone: "Pseudonymous Ref",
         kycVerified: true,
         accountStatus: "paused",
         completedDates: 3,
@@ -484,7 +640,13 @@ export function createInitialAdminState(): AdminState {
       },
       {
         id: "USR-4821",
-        maskedPhone: "+1 (510) ***-9042",
+        userRef: "USR-4821",
+        region: "US_SF",
+        onboardingChannel: "claim_code",
+        personalAura: "warm_linen",
+        matchReady: false,
+        createdAtIso: "2026-12-18T21:00:00.000Z",
+        maskedPhone: "Pseudonymous Ref",
         kycVerified: false,
         accountStatus: "pending",
         completedDates: 0,
@@ -494,12 +656,13 @@ export function createInitialAdminState(): AdminState {
     flags: DEFAULT_FLAGS,
     auditLog: [],
     liveOverview: null,
+    liveAnalytics: null,
     lastSyncedIso: null,
     loadingLive: false,
   };
 }
 
-function mapWireDate(item: AdminDateWireItem): AdminDateRow {
+export function mapWireDate(item: AdminDateWireItem): AdminDateRow {
   return {
     id: item.id,
     time: formatUtcTimestamp(item.scheduled_at),
@@ -515,15 +678,24 @@ function mapWireDate(item: AdminDateWireItem): AdminDateRow {
   };
 }
 
-function mapWireVenue(item: AdminVenueWireItem): AdminVenueRow {
+export function mapWireVenue(item: AdminVenueWireItem): AdminVenueRow {
   const hoodLabel =
     item.neighborhood !== undefined && item.neighborhood !== null && item.neighborhood.trim() !== ""
       ? `${item.neighborhood} · ${item.region}`
       : item.region;
   const safeWindow = (item.safe_hours_window ?? SAFE_HOURS_WINDOW_LABEL).replace("-", "–");
+  const accommodatesTags =
+    item.accommodates !== undefined && item.accommodates.length > 0
+      ? item.accommodates.slice(0, 6)
+      : [];
   return {
     id: item.id,
     name: item.name,
+    region: item.region,
+    neighborhood: item.neighborhood ?? null,
+    address: item.address ?? null,
+    ...(item.latitude !== undefined ? { latitude: item.latitude } : {}),
+    ...(item.longitude !== undefined ? { longitude: item.longitude } : {}),
     hood: hoodLabel,
     category: item.category ?? "public_cafe",
     isPublicSpace: item.is_public_space ?? true,
@@ -531,15 +703,18 @@ function mapWireVenue(item: AdminVenueWireItem): AdminVenueRow {
     currency: item.currency,
     priceUsd: Math.round(item.amount_minor / 100),
     priceFormatted: formatMinorCurrency(item.amount_minor, item.currency),
-    packageName: `${String(item.scheduled_dates_count)} scheduled date(s)`,
-    dietary: [`status:${item.status}`],
+    packageName:
+      item.address !== undefined && item.address !== null && item.address.trim() !== ""
+        ? `${item.address} · ${String(item.scheduled_dates_count)} scheduled date(s)`
+        : `${String(item.scheduled_dates_count)} scheduled date(s)`,
+    dietary: [`status:${item.status}`, ...accommodatesTags],
     active: item.active,
     venueStatus: item.status,
     scheduledDatesCount: item.scheduled_dates_count,
   };
 }
 
-function mapWireReport(item: AdminReportWireItem): AdminSafetyRow {
+export function mapWireReport(item: AdminReportWireItem): AdminSafetyRow {
   const datePart = item.date_id !== null ? `date:${item.date_id}` : "account-level";
   return {
     id: item.id,
@@ -558,50 +733,148 @@ function mapWireReport(item: AdminReportWireItem): AdminSafetyRow {
   };
 }
 
+export function mapWireUser(item: AdminUserWireItem): AdminUserRow {
+  const validStatus: AccountStatus = (ACCOUNT_STATUSES as readonly string[]).includes(item.status)
+    ? item.status
+    : "active";
+  return {
+    id: item.id,
+    userRef: item.user_ref,
+    region: item.region ?? "Unassigned",
+    onboardingChannel: item.onboarding_channel ?? "direct",
+    personalAura: item.personal_aura,
+    matchReady: item.match_ready,
+    createdAtIso: item.created_at,
+    maskedPhone: "REDACTED (Pseudonymous Ref)",
+    kycVerified: item.age_verified,
+    accountStatus: validStatus,
+    completedDates: item.dates_count,
+    note: "",
+  };
+}
+
+function summarizeAuditMetadata(meta: Readonly<Record<string, unknown>> | null): {
+  readonly summary: string;
+  readonly reason: string;
+  readonly traceId?: string;
+} {
+  if (meta === null) {
+    return { summary: "Committed to app.audit_events", reason: "—" };
+  }
+  const reasonVal =
+    typeof meta["reason"] === "string" && meta["reason"].trim() !== ""
+      ? meta["reason"].trim()
+      : "—";
+  const traceVal =
+    typeof meta["trace_id"] === "string" && meta["trace_id"].trim() !== ""
+      ? meta["trace_id"].trim()
+      : typeof meta["traceId"] === "string" && meta["traceId"].trim() !== ""
+        ? meta["traceId"].trim()
+        : undefined;
+
+  const detailParts: string[] = [];
+  for (const [key, value] of Object.entries(meta)) {
+    if (key === "reason" || key === "trace_id" || key === "traceId") continue;
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      detailParts.push(`${key}:${String(value)}`);
+    }
+  }
+  const summary =
+    detailParts.length > 0 ? detailParts.slice(0, 4).join(" · ") : "Committed to app.audit_events";
+
+  return {
+    summary,
+    reason: reasonVal,
+    ...(traceVal !== undefined ? { traceId: traceVal } : {}),
+  };
+}
+
+export function mapWireAuditEvent(item: AdminAuditEventWireItem): OpsAuditEntry {
+  const actorLabel =
+    item.actor_ref.trim() !== "" ? `${item.actor_type}:${item.actor_ref}` : item.actor_type;
+  const targetLabel =
+    item.object_type.trim() !== "" && item.object_id.trim() !== ""
+      ? `${item.object_type}:${item.object_id}`
+      : item.object_id || item.object_type;
+  const parsedMeta = summarizeAuditMetadata(item.metadata);
+  return {
+    id: item.id,
+    timestampIso: item.at,
+    operatorId: actorLabel,
+    action: item.action,
+    targetId: targetLabel,
+    summary: parsedMeta.summary,
+    reason: parsedMeta.reason,
+    ...(parsedMeta.traceId !== undefined ? { traceId: parsedMeta.traceId } : {}),
+  };
+}
+
 export function hydrateFromLiveSnapshot(
   state: AdminState,
   snapshot: AdminLiveSnapshot,
 ): AdminState {
-  // Build privacy-safe pseudonymous user summary rows from reports & dates so
-  // operators can inspect hold/suspension state without raw phone numbers or PII.
-  const seenSubjects = new Map<string, AdminUserRow>();
-  for (const r of snapshot.reports) {
-    const accountStatus: AccountStatus = r.effect.account_suspended
-      ? "suspended"
-      : r.effect.match_hold_active
-        ? "paused"
-        : "active";
-    seenSubjects.set(r.subject_ref, {
-      id: r.subject_ref,
-      maskedPhone: "REDACTED (Pseudonymous Ref)",
-      kycVerified: true,
-      accountStatus,
-      completedDates: 0,
-      note: `Report ${r.id} (${r.review_stage})`,
-    });
-  }
-  for (const d of snapshot.dates) {
-    for (const ref of [d.party_a_ref, d.party_b_ref]) {
-      if (!seenSubjects.has(ref)) {
-        seenSubjects.set(ref, {
-          id: ref,
-          maskedPhone: "REDACTED (Pseudonymous Ref)",
-          kycVerified: true,
-          accountStatus: "active",
-          completedDates: d.checkins.revealed ? 1 : 0,
-          note: `Date ${d.id.slice(0, 8)}`,
-        });
+  let nextUsers: readonly AdminUserRow[];
+  if (snapshot.users !== null) {
+    nextUsers = snapshot.users.map(mapWireUser);
+  } else {
+    // Fallback pseudonymous derivation if an isolated mock omits /v1/admin/users
+    const seenSubjects = new Map<string, AdminUserRow>();
+    for (const r of snapshot.reports) {
+      const accountStatus: AccountStatus = r.effect.account_suspended
+        ? "suspended"
+        : r.effect.match_hold_active
+          ? "paused"
+          : "active";
+      seenSubjects.set(r.subject_ref, {
+        id: r.subject_ref,
+        userRef: r.subject_ref,
+        region: "US_SF",
+        onboardingChannel: "agent_pair",
+        personalAura: null,
+        matchReady: !r.effect.account_suspended && !r.effect.match_hold_active,
+        createdAtIso: r.created_at,
+        maskedPhone: "REDACTED (Pseudonymous Ref)",
+        kycVerified: true,
+        accountStatus,
+        completedDates: 0,
+        note: `Report ${r.id} (${r.review_stage})`,
+      });
+    }
+    for (const d of snapshot.dates) {
+      for (const ref of [d.party_a_ref, d.party_b_ref]) {
+        if (!seenSubjects.has(ref)) {
+          seenSubjects.set(ref, {
+            id: ref,
+            userRef: ref,
+            region: "US_SF",
+            onboardingChannel: "agent_pair",
+            personalAura: null,
+            matchReady: true,
+            createdAtIso: d.scheduled_at,
+            maskedPhone: "REDACTED (Pseudonymous Ref)",
+            kycVerified: true,
+            accountStatus: "active",
+            completedDates: d.checkins.revealed ? 1 : 0,
+            note: `Date ${d.id.slice(0, 8)}`,
+          });
+        }
       }
     }
+    nextUsers = Array.from(seenSubjects.values());
   }
+
+  const nextAuditLog =
+    snapshot.auditEvents !== null ? snapshot.auditEvents.map(mapWireAuditEvent) : state.auditLog;
 
   return {
     ...state,
     dates: snapshot.dates.map(mapWireDate),
     venues: snapshot.venues.map(mapWireVenue),
     safety: snapshot.reports.map(mapWireReport),
-    users: Array.from(seenSubjects.values()),
+    users: nextUsers,
+    auditLog: nextAuditLog,
     liveOverview: snapshot.overview,
+    liveAnalytics: snapshot.analytics ?? state.liveAnalytics,
     lastSyncedIso: snapshot.overview.generated_at,
     loadingLive: false,
   };
@@ -691,14 +964,40 @@ export function describeConfirmation(
       const venue = state.venues.find((v) => v.id === command.venueId);
       if (venue === undefined) return null;
       return {
-        title: venue.active ? "Pause Partner Venue" : "Activate Partner Venue",
+        title: venue.active ? "Suspend Partner Venue" : "Activate Partner Venue",
         targetId: venue.id,
         impact: venue.active
           ? `Removes ${venue.name} from new A2A date slot proposals until reactivated.`
           : `Restores ${venue.name} (${venue.priceFormatted ?? `$${String(venue.priceUsd)}`} AA) to active venue matching.`,
         critical: false,
         requiredToken: null,
-        confirmButtonLabel: venue.active ? "Pause Venue" : "Activate Venue",
+        confirmButtonLabel: venue.active ? "Suspend Venue" : "Activate Venue",
+      };
+    }
+    case "venue_status": {
+      const venue = state.venues.find((v) => v.id === command.venueId);
+      if (venue === undefined) return null;
+      const isClosed = command.nextStatus === "closed";
+      return {
+        title:
+          command.nextStatus === "active"
+            ? "Activate Partner Venue"
+            : command.nextStatus === "suspended"
+              ? "Suspend Partner Venue"
+              : "Close Partner Venue",
+        targetId: venue.id,
+        impact:
+          command.nextStatus === "active"
+            ? `Restores ${venue.name} (${venue.hood}) to active A2A date matching in ${SAFE_HOURS_WINDOW_LABEL} safe hours.`
+            : `Sets ${venue.name} (${venue.hood}) to "${command.nextStatus}" and halts new date slot assignments.`,
+        critical: isClosed,
+        requiredToken: isClosed ? venue.id : null,
+        confirmButtonLabel:
+          command.nextStatus === "active"
+            ? "Activate Venue"
+            : command.nextStatus === "suspended"
+              ? "Suspend Venue"
+              : "Close Venue",
       };
     }
     case "safety_decision": {
@@ -759,17 +1058,23 @@ export function describeConfirmation(
       const user = state.users.find((u) => u.id === command.userId);
       if (user === undefined) return null;
       const isSuspend = command.nextStatus === "suspended";
+      const displayRef = user.userRef;
       return {
         title: isSuspend
           ? "Suspend Member Account"
           : command.nextStatus === "paused"
             ? "Pause Member Matching"
-            : "Resume Member Matching",
-        targetId: user.id,
-        impact: `Updates ${user.id} (${user.maskedPhone}) from "${user.accountStatus}" to "${command.nextStatus}".`,
+            : "Reactivate Member Account",
+        targetId: displayRef,
+        impact: `Updates ${displayRef} (${user.region}) from "${user.accountStatus}" to "${command.nextStatus}" via POST /v1/admin/users/:id/status and records an audit event.`,
         critical: isSuspend,
-        requiredToken: isSuspend ? user.id : null,
-        confirmButtonLabel: `Set ${command.nextStatus.toUpperCase()}`,
+        requiredToken: isSuspend ? displayRef : null,
+        confirmButtonLabel:
+          command.nextStatus === "active"
+            ? "Reactivate Member"
+            : command.nextStatus === "paused"
+              ? "Pause Member"
+              : "Suspend Member",
       };
     }
     case "flag_toggle": {
@@ -901,22 +1206,47 @@ export function applyOpsCommand(state: AdminState, input: ApplyOpsInput): ApplyO
       const venue = state.venues.find((v) => v.id === venueId);
       if (venue === undefined) return { ok: false, error: "Venue not found." };
       const nextActive = !venue.active;
+      const nextStatus: "active" | "suspended" = nextActive ? "active" : "suspended";
       const nextVenues = state.venues.map((v) =>
-        v.id === venueId ? { ...v, active: nextActive } : v,
+        v.id === venueId ? { ...v, active: nextActive, venueStatus: nextStatus } : v,
       );
       const entry: OpsAuditEntry = {
         id: auditId,
         timestampIso: input.nowIso,
         operatorId: input.operatorId,
-        action: nextActive ? "venue.activate" : "venue.pause",
+        action: nextActive ? "venue.activate" : "venue.suspend",
         targetId: venueId,
-        summary: `${venue.name} -> ${nextActive ? "ACTIVE" : "PAUSED"}`,
+        summary: `${venue.name} -> ${nextActive ? "ACTIVE" : "SUSPENDED"}`,
         reason: trimmedReason,
       };
       return {
         ok: true,
         state: { ...state, venues: nextVenues, auditLog: [entry, ...state.auditLog] },
-        toast: `${venue.name} ${nextActive ? "activated" : "paused"}`,
+        toast: `${venue.name} ${nextActive ? "activated" : "suspended"}`,
+      };
+    }
+
+    case "venue_status": {
+      const { venueId, nextStatus } = input.command;
+      const venue = state.venues.find((v) => v.id === venueId);
+      if (venue === undefined) return { ok: false, error: "Venue not found." };
+      const nextActive = nextStatus === "active";
+      const nextVenues = state.venues.map((v) =>
+        v.id === venueId ? { ...v, active: nextActive, venueStatus: nextStatus } : v,
+      );
+      const entry: OpsAuditEntry = {
+        id: auditId,
+        timestampIso: input.nowIso,
+        operatorId: input.operatorId,
+        action: `venue.${nextStatus}`,
+        targetId: venueId,
+        summary: `${venue.name} -> ${nextStatus.toUpperCase()}`,
+        reason: trimmedReason,
+      };
+      return {
+        ok: true,
+        state: { ...state, venues: nextVenues, auditLog: [entry, ...state.auditLog] },
+        toast: `${venue.name} status updated to ${nextStatus}`,
       };
     }
 
@@ -970,7 +1300,9 @@ export function applyOpsCommand(state: AdminState, input: ApplyOpsInput): ApplyO
         nextUserStatus === null
           ? state.users
           : state.users.map((u) =>
-              u.id === ticket.reportedUserId ? { ...u, accountStatus: nextUserStatus } : u,
+              u.id === ticket.reportedUserId || u.userRef === ticket.reportedUserId
+                ? { ...u, accountStatus: nextUserStatus }
+                : u,
             );
 
       const entry: OpsAuditEntry = {
@@ -1002,21 +1334,27 @@ export function applyOpsCommand(state: AdminState, input: ApplyOpsInput): ApplyO
       const user = state.users.find((u) => u.id === userId);
       if (user === undefined) return { ok: false, error: "User not found." };
       const nextUsers = state.users.map((u) =>
-        u.id === userId ? { ...u, accountStatus: nextStatus } : u,
+        u.id === userId
+          ? {
+              ...u,
+              accountStatus: nextStatus,
+              matchReady: nextStatus === "active" ? u.matchReady : false,
+            }
+          : u,
       );
       const entry: OpsAuditEntry = {
         id: auditId,
         timestampIso: input.nowIso,
         operatorId: input.operatorId,
         action: `user.${nextStatus}`,
-        targetId: userId,
+        targetId: user.userRef,
         summary: `${user.accountStatus} -> ${nextStatus}`,
         reason: trimmedReason,
       };
       return {
         ok: true,
         state: { ...state, users: nextUsers, auditLog: [entry, ...state.auditLog] },
-        toast: `${userId} status updated to ${nextStatus}`,
+        toast: `${user.userRef} status updated to ${nextStatus}`,
       };
     }
 
@@ -1051,12 +1389,17 @@ export function applyOpsCommand(state: AdminState, input: ApplyOpsInput): ApplyO
 
 export interface AddVenueInput {
   readonly name: string;
+  readonly region?: string;
   readonly hood: string;
+  readonly address?: string;
+  readonly latitude?: number;
+  readonly longitude?: number;
   readonly priceUsd: number;
   readonly currency?: string;
   readonly category?: SafeVenueCategory;
   readonly packageName: string;
   readonly dietaryRaw: string;
+  readonly reason?: string;
   readonly operatorId: string;
   readonly nowIso: string;
 }
@@ -1065,9 +1408,92 @@ function isSafeVenueCategory(value: string | undefined): value is SafeVenueCateg
   return value !== undefined && (SAFE_VENUE_CATEGORIES as readonly string[]).includes(value);
 }
 
+export function validateLiveVenueInput(raw: {
+  readonly name: string;
+  readonly region: string;
+  readonly neighborhood: string;
+  readonly address: string;
+  readonly category: string;
+  readonly latitude: number;
+  readonly longitude: number;
+  readonly priceMajor: number;
+  readonly currency: string;
+  readonly dietaryRaw: string;
+  readonly reason: string;
+}):
+  | { readonly ok: true; readonly payload: AdminCreateVenueInput }
+  | { readonly ok: false; readonly error: string } {
+  const name = raw.name.trim();
+  const region = raw.region.trim().toUpperCase();
+  const neighborhood = raw.neighborhood.trim();
+  const address = raw.address.trim();
+  const currency = (raw.currency.trim() || "USD").toUpperCase();
+  const reason = raw.reason.trim();
+
+  if (name.length < 2 || name.length > 80) {
+    return { ok: false, error: "Venue name must be between 2 and 80 characters." };
+  }
+  if (!(SUPPORTED_REGIONS as readonly string[]).includes(region)) {
+    return {
+      ok: false,
+      error: "Select a supported corridor region (US_SV, US_SF, US_NYC, CA_TOR).",
+    };
+  }
+  if (neighborhood.length < 2 || neighborhood.length > 80) {
+    return { ok: false, error: "Neighborhood must be between 2 and 80 characters." };
+  }
+  if (!isSafeVenueCategory(raw.category)) {
+    return { ok: false, error: "Select a verified public venue category." };
+  }
+  if (!Number.isFinite(raw.latitude) || raw.latitude < -90 || raw.latitude > 90) {
+    return { ok: false, error: "Latitude must be a valid coordinate between -90 and 90." };
+  }
+  if (!Number.isFinite(raw.longitude) || raw.longitude < -180 || raw.longitude > 180) {
+    return { ok: false, error: "Longitude must be a valid coordinate between -180 and 180." };
+  }
+  const maxMajor = currency === "CNY" ? 2000 : 300;
+  if (!Number.isFinite(raw.priceMajor) || raw.priceMajor < 10 || raw.priceMajor > maxMajor) {
+    return {
+      ok: false,
+      error: `AA package price must be between 10 and ${String(maxMajor)} ${currency}.`,
+    };
+  }
+  if (reason.length < MIN_AUDIT_REASON_LENGTH || reason.length > MAX_AUDIT_REASON_LENGTH) {
+    return {
+      ok: false,
+      error: `Enter an audit reason between ${String(MIN_AUDIT_REASON_LENGTH)} and ${String(MAX_AUDIT_REASON_LENGTH)} characters.`,
+    };
+  }
+
+  const accommodates = raw.dietaryRaw
+    .split(",")
+    .map((item) => item.trim())
+    .filter((item) => item !== "")
+    .slice(0, 8);
+
+  return {
+    ok: true,
+    payload: {
+      name,
+      region,
+      neighborhood,
+      ...(address !== "" ? { address } : {}),
+      category: raw.category,
+      latitude: raw.latitude,
+      longitude: raw.longitude,
+      amount_minor: Math.round(raw.priceMajor * 100),
+      currency,
+      accommodates,
+      reason,
+    },
+  };
+}
+
 export function addPartnerVenue(state: AdminState, input: AddVenueInput): ApplyOpsOutcome {
   const name = input.name.trim();
+  const region = (input.region ?? "US_SV").trim().toUpperCase();
   const hood = input.hood.trim();
+  const address = (input.address ?? "").trim();
   const packageName = input.packageName.trim();
   const currency = (input.currency ?? "USD").trim().toUpperCase();
   const category: SafeVenueCategory = isSafeVenueCategory(input.category)
@@ -1078,6 +1504,24 @@ export function addPartnerVenue(state: AdminState, input: AddVenueInput): ApplyO
   }
   if (hood.length < 2 || hood.length > 80) {
     return { ok: false, error: "Neighborhood must be between 2 and 80 characters." };
+  }
+  if (
+    input.latitude !== undefined &&
+    (!Number.isFinite(input.latitude) || input.latitude < -90 || input.latitude > 90)
+  ) {
+    return { ok: false, error: "Latitude must be between -90 and 90." };
+  }
+  if (
+    input.longitude !== undefined &&
+    (!Number.isFinite(input.longitude) || input.longitude < -180 || input.longitude > 180)
+  ) {
+    return { ok: false, error: "Longitude must be between -180 and 180." };
+  }
+  if (input.reason !== undefined && input.reason.trim().length < MIN_AUDIT_REASON_LENGTH) {
+    return {
+      ok: false,
+      error: `Enter an audit reason of at least ${String(MIN_AUDIT_REASON_LENGTH)} characters.`,
+    };
   }
   const maxMajor = currency === "CNY" ? 2000 : 300;
   if (!Number.isFinite(input.priceUsd) || input.priceUsd < 10 || input.priceUsd > maxMajor) {
@@ -1096,10 +1540,16 @@ export function addPartnerVenue(state: AdminState, input: AddVenueInput): ApplyO
   const venueId = `VN-${String(state.venues.length + 1).padStart(2, "0")}`;
   const roundedMajor = Math.round(input.priceUsd);
   const priceFormatted = formatMinorCurrency(roundedMajor * 100, currency);
+  const hoodDisplay = hood.includes(region) ? hood : `${hood} · ${region}`;
   const created: AdminVenueRow = {
     id: venueId,
     name,
-    hood,
+    region,
+    neighborhood: hood,
+    ...(address !== "" ? { address } : {}),
+    ...(input.latitude !== undefined ? { latitude: input.latitude } : {}),
+    ...(input.longitude !== undefined ? { longitude: input.longitude } : {}),
+    hood: hoodDisplay,
     category,
     isPublicSpace: true,
     safeHoursWindow: SAFE_HOURS_WINDOW_LABEL,
@@ -1109,6 +1559,7 @@ export function addPartnerVenue(state: AdminState, input: AddVenueInput): ApplyO
     packageName: packageName !== "" ? packageName.slice(0, 100) : "Curated Table for Two",
     dietary,
     active: true,
+    venueStatus: "active",
   };
 
   const auditId = `AUD-${String(state.auditLog.length + 1).padStart(4, "0")}`;
@@ -1118,8 +1569,11 @@ export function addPartnerVenue(state: AdminState, input: AddVenueInput): ApplyO
     operatorId: input.operatorId,
     action: "venue.create",
     targetId: venueId,
-    summary: `Added ${name} (${hood}, ${safeVenueCategoryLabel(category)}) at ${priceFormatted} AA`,
-    reason: "Partner venue onboarding (verified public space, 10:00–21:30)",
+    summary: `Added ${name} (${hoodDisplay}, ${safeVenueCategoryLabel(category)}) at ${priceFormatted} AA`,
+    reason:
+      input.reason !== undefined && input.reason.trim() !== ""
+        ? input.reason.trim()
+        : "Partner venue onboarding (verified public space, 10:00–21:30)",
   };
 
   return {

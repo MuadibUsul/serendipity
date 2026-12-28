@@ -23,6 +23,8 @@ import type {
 } from "@serendipity/db";
 import { inMemoryAgentMemoryRepository } from "@serendipity/db/memory";
 import { createNoopPushNotifier } from "@serendipity/db/push";
+import { noopProductTelemetryRepository } from "@serendipity/db/telemetry";
+import type { ProductTelemetryRepository } from "@serendipity/db/telemetry";
 import type { FakeIdentityProvider, IdentityService } from "@serendipity/identity";
 import type { PaymentProvider, SandboxPaymentProvider } from "@serendipity/payments";
 import type { PrivacyService } from "@serendipity/privacy";
@@ -85,6 +87,7 @@ import {
   RELATIONSHIPS,
   REVEAL,
   SAFETY,
+  TELEMETRY,
 } from "./tokens.js";
 
 /** The signed-in person's endpoints and what they need: invitations (ser-p04-02), pause and resume (ser-p05-04). */
@@ -162,6 +165,7 @@ export interface AppModuleDeps {
   readonly commercial?: CommercialDeps;
   readonly admin?: AdminDeps;
   readonly push?: PushNotifier;
+  readonly telemetry?: ProductTelemetryRepository | undefined;
 }
 
 function fallbackPaymentProvider(): PaymentProvider {
@@ -196,6 +200,7 @@ export class AppModule {
     const clockValue =
       deps.invitations?.clock ?? commercial?.clock ?? admin?.clock ?? (() => new Date());
     const consentsValue = commercial?.profile?.consents ?? commercial?.privacy?.consents;
+    const telemetryValue = deps.telemetry ?? noopProductTelemetryRepository();
     const pushValue =
       deps.push ??
       createNoopPushNotifier({
@@ -249,6 +254,7 @@ export class AppModule {
         { provide: LIFECYCLE, useValue: deps.lifecycle },
         { provide: LOGGER, useValue: deps.logger },
         { provide: PUSH_NOTIFIER, useValue: pushValue },
+        { provide: TELEMETRY, useValue: telemetryValue },
         { provide: CLOCK, useValue: clockValue },
         ...(deps.auth === undefined ? [] : [{ provide: AUTH, useValue: deps.auth }]),
         ...(callersValue === undefined ? [] : [{ provide: CALLERS, useValue: callersValue }]),
