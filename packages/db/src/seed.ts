@@ -394,8 +394,7 @@ export async function seedLaunchVenues(
                safe_end_minute = $9,
                amount_minor = $10,
                currency = $11,
-               accommodates = $12::text[],
-               updated_at = now()
+               accommodates = $12::text[]
            WHERE id = $1`,
           [
             existingId,

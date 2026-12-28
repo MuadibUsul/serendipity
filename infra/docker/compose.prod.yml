@@ -255,7 +255,7 @@ services:
     restart: unless-stopped
     read_only: true
     tmpfs:
-      - /var/cache/nginx
+      - /var/cache/nginx:mode=1777
       - /tmp
     mem_limit: 64m
     memswap_limit: 64m
@@ -289,7 +289,7 @@ services:
     restart: unless-stopped
     read_only: true
     tmpfs:
-      - /var/cache/nginx
+      - /var/cache/nginx:mode=1777
       - /tmp
     mem_limit: 64m
     memswap_limit: 64m
