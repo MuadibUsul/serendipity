@@ -33,51 +33,7 @@
     });
   }
 
-  // One-click copy for the 1-line personal AI onboarding command
-  const copyBtn = document.getElementById("copy-skill-btn");
-  const cmdEl = document.getElementById("agent-skill-cmd");
-  if (copyBtn && cmdEl) {
-    copyBtn.addEventListener("click", () => {
-      const text = (cmdEl.textContent || "").trim();
-      if (!text || !navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
-        return;
-      }
-      navigator.clipboard
-        .writeText(text)
-        .then(() => {
-          copyBtn.textContent = "Copied";
-          window.setTimeout(() => {
-            copyBtn.textContent = "Copy line";
-          }, 2200);
-        })
-        .catch(() => undefined);
-    });
-  }
-
-  // Interactive 3-Stage One Living Card tabs (CSP-clean class switching, zero inline styles)
-  const stageTabs = [...document.querySelectorAll("[data-stage-target]")];
-  const stagePanels = [...document.querySelectorAll("[data-stage-panel]")];
-  if (stageTabs.length > 0 && stagePanels.length > 0) {
-    const activateStage = (stageId) => {
-      for (const tab of stageTabs) {
-        const active = tab.getAttribute("data-stage-target") === stageId;
-        tab.classList.toggle("is-active", active);
-        tab.setAttribute("aria-selected", String(active));
-      }
-      for (const panel of stagePanels) {
-        const active = panel.getAttribute("data-stage-panel") === stageId;
-        panel.classList.toggle("is-active", active);
-      }
-    };
-    for (const tab of stageTabs) {
-      tab.addEventListener("click", () => {
-        const target = tab.getAttribute("data-stage-target");
-        if (target) activateStage(target);
-      });
-    }
-  }
-
-  // Interactive 8 Personal Aura preview selector (CSP-clean class switching, zero inline styles)
+  // Interactive 8 Personal Aura tint selector on the floating hero phone (CSP-clean class switching)
   const AURA_CLASS_IDS = [
     "coastal_mist",
     "alpine_sage",
