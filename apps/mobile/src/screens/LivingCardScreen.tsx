@@ -134,6 +134,7 @@ function MutualAvatars({ initial }: { readonly initial: string }) {
       <View
         style={{
           ...base,
+          zIndex: 2,
           backgroundColor: materials.glowBlush,
         }}
       >
@@ -144,7 +145,8 @@ function MutualAvatars({ initial }: { readonly initial: string }) {
       <View
         style={{
           ...base,
-          marginLeft: -14,
+          marginLeft: -6,
+          zIndex: 1,
           backgroundColor: materials.glowMint,
         }}
       >

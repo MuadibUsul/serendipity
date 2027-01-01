@@ -158,7 +158,15 @@ export interface AdminResolveReportResponse {
   readonly trace_id?: string;
 }
 
-export type SafeVenueCategory = "public_cafe" | "bookstore_cafe" | "museum_cafe" | "hotel_lounge";
+export type SafeVenueCategory =
+  | "public_cafe"
+  | "bookstore_cafe"
+  | "museum_cafe"
+  | "hotel_lounge"
+  | "public_library"
+  | "vinyl_music_cafe"
+  | "art_cinema_cafe"
+  | "botanical_garden_cafe";
 
 export interface AdminDateWireItem {
   readonly id: string;

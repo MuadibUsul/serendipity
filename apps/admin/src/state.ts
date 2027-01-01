@@ -25,12 +25,25 @@ export const SAFE_VENUE_CATEGORIES = [
   "bookstore_cafe",
   "museum_cafe",
   "hotel_lounge",
+  "public_library",
+  "vinyl_music_cafe",
+  "art_cinema_cafe",
+  "botanical_garden_cafe",
 ] as const satisfies readonly SafeVenueCategory[];
 
 export const SUPPORTED_CURRENCIES = ["USD", "CAD", "CNY"] as const;
 export type SupportedCurrency = (typeof SUPPORTED_CURRENCIES)[number];
 
-export const SUPPORTED_REGIONS = ["US_SV", "US_SF", "US_NYC", "CA_TOR"] as const;
+export const SUPPORTED_REGIONS = [
+  "US_SV",
+  "US_SF",
+  "US_NYC",
+  "US_SEA",
+  "US_BOS",
+  "US_LA",
+  "CA_TOR",
+  "CA_VAN",
+] as const;
 export type SupportedRegion = (typeof SUPPORTED_REGIONS)[number];
 
 export const CURATED_PERSONAL_AURAS = [
@@ -57,6 +70,14 @@ export function safeVenueCategoryLabel(category: SafeVenueCategory): string {
       return "Museum Café";
     case "hotel_lounge":
       return "Hotel Lounge";
+    case "public_library":
+      return "Public Library";
+    case "vinyl_music_cafe":
+      return "Vinyl & Music Café";
+    case "art_cinema_cafe":
+      return "Art Cinema Café";
+    case "botanical_garden_cafe":
+      return "Botanical Garden Café";
     default:
       return assertNever(category);
   }

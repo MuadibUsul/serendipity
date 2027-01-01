@@ -11,6 +11,10 @@ export const SAFE_VENUE_CATEGORIES = [
   "bookstore_cafe",
   "museum_cafe",
   "hotel_lounge",
+  "public_library",
+  "vinyl_music_cafe",
+  "art_cinema_cafe",
+  "botanical_garden_cafe",
 ] as const;
 export type SafeVenueCategory = (typeof SAFE_VENUE_CATEGORIES)[number];
 

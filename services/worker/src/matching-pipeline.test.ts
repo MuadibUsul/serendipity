@@ -922,4 +922,215 @@ describe("matching pipeline", () => {
       expect(count).toBe(3);
     }
   });
+
+  it("matches cultural venue categories to shared interests and enforces per-day safe hours", async () => {
+    const baseVenues: readonly MatchableVenue[] = [
+      {
+        id: "sv-plain-cafe",
+        name: "Plain Corner Café",
+        region: "US_SV",
+        category: "public_cafe",
+        neighborhood: "Palo Alto",
+        isPublicSpace: true,
+        safeStartMinute: 600,
+        safeEndMinute: 1260,
+        amountMinor: 1_800,
+        currency: "USD",
+        accommodates: [],
+        culturalTags: ["coffee"],
+      },
+      {
+        id: "sv-library-sun-closed",
+        name: "Sunday-Closed Library Atrium",
+        region: "US_SV",
+        category: "public_library",
+        neighborhood: "Palo Alto",
+        isPublicSpace: true,
+        safeStartMinute: 600,
+        safeEndMinute: 1200,
+        amountMinor: 0,
+        currency: "USD",
+        accommodates: [],
+        culturalTags: ["reading", "books", "philosophy"],
+        safeHoursByDay: { sun: null },
+      },
+      {
+        id: "sv-cinema-cafe",
+        name: "Stanford Art Cinema Café",
+        region: "US_SV",
+        category: "art_cinema_cafe",
+        neighborhood: "Palo Alto",
+        isPublicSpace: true,
+        safeStartMinute: 600,
+        safeEndMinute: 1260,
+        amountMinor: 1_800,
+        currency: "USD",
+        accommodates: [],
+        culturalTags: ["cinema", "film", "classic"],
+      },
+      {
+        id: "sv-vinyl-cafe",
+        name: "Vinyl Listening Café",
+        region: "US_SV",
+        category: "vinyl_music_cafe",
+        neighborhood: "Palo Alto",
+        isPublicSpace: true,
+        safeStartMinute: 600,
+        safeEndMinute: 1200,
+        amountMinor: 1_800,
+        currency: "USD",
+        accommodates: [],
+        culturalTags: ["music", "vinyl", "jazz"],
+      },
+    ];
+
+    const now = new Date("2026-11-21T00:00:00Z");
+
+    const buildCulturalPerson = (
+      id: string,
+      gender: "woman" | "man",
+      seeking: "woman" | "man",
+      interests: readonly string[],
+      day: "sat" | "sun",
+    ): MatchablePerson => {
+      const base = person(id, { region: "US_SV" });
+      let facts: Facts = applyProposals(
+        NO_FACTS,
+        [
+          { key: "self.city_region", value: "US_SV", provenance: "explicit", certainty: "high" },
+          {
+            key: "self.relationship_goal",
+            value: "long_term",
+            provenance: "explicit",
+            certainty: "high",
+          },
+          {
+            key: "self.availability",
+            value: [{ day, from: "14:00", to: "17:00" }],
+            provenance: "explicit",
+            certainty: "high",
+          },
+          {
+            key: "seeking.age_range",
+            value: { min: 22, max: 35 },
+            provenance: "explicit",
+            certainty: "high",
+          },
+          {
+            key: "seeking.relationship_goals",
+            value: ["long_term"],
+            provenance: "explicit",
+            certainty: "high",
+          },
+          {
+            key: "date.budget_per_person",
+            value: { currency: "USD", max_minor: 3_500 },
+            provenance: "explicit",
+            certainty: "high",
+          },
+          { key: "self.gender", value: gender, provenance: "explicit", certainty: "high" },
+          { key: "seeking.genders", value: [seeking], provenance: "explicit", certainty: "high" },
+          { key: "self.birth_year", value: 1996, provenance: "explicit", certainty: "high" },
+          { key: "self.interests", value: [...interests], provenance: "explicit", certainty: "high" },
+          { key: "self.home_area", value: "Palo Alto", provenance: "explicit", certainty: "high" },
+        ],
+        now,
+      ).facts;
+      for (const k of [...facts.keys()]) {
+        const res = confirmFact(facts, k, now);
+        if (res.ok) facts = res.facts;
+      }
+      return {
+        ...base,
+        candidate: {
+          ...base.candidate,
+          age: 30,
+          profileSnapshot: {
+            schema_version: 1,
+            hard_rules: {
+              "self.city_region": "US_SV",
+              "self.relationship_goal": "long_term",
+              "self.availability": [{ day, from: "14:00", to: "17:00" }],
+              "seeking.age_range": { min: 22, max: 35 },
+              "seeking.relationship_goals": ["long_term"],
+              "self.gender": gender,
+              "seeking.genders": [seeking],
+              "date.budget_per_person": { currency: "USD", max_minor: 3_500 },
+            },
+          },
+          confirmedSelfTags: [...interests],
+        },
+        facts,
+        rankProfile: buildRankProfile(id, facts),
+        region: "US_SV",
+        traveller: { area: "Palo Alto", maxCommuteMinutes: 45 },
+      };
+    };
+
+    const runPair = async (
+      idA: string,
+      idB: string,
+      interests: readonly string[],
+      day: "sat" | "sun",
+      venues: readonly MatchableVenue[],
+    ) => {
+      const a = buildCulturalPerson(idA, "woman", "man", interests, day);
+      const b = buildCulturalPerson(idB, "man", "woman", interests, day);
+      const out: CreatedMatch[] = [];
+      await runMatchingCycle(
+        {
+          loadMatchable: () => Promise.resolve([a, b]),
+          loadVenues: () => Promise.resolve(venues),
+          freshConsentVersion: () => Promise.resolve(1),
+          persistMatch: (m) => {
+            out.push(m);
+            return Promise.resolve(`date-${idA}-${idB}`);
+          },
+        },
+        now,
+        { a2aNegotiationEnabled: true },
+      );
+      return out[0];
+    };
+
+    const cinemaMatch = await runPair(
+      "00000000-0000-4000-8000-000000000501",
+      "00000000-0000-4000-8000-000000000502",
+      ["cinema", "film"],
+      "sat",
+      baseVenues,
+    );
+    expect(cinemaMatch?.venueId).toBe("sv-cinema-cafe");
+    expect(cinemaMatch?.venueCategory).toBe("art_cinema_cafe");
+
+    const musicMatch = await runPair(
+      "00000000-0000-4000-8000-000000000503",
+      "00000000-0000-4000-8000-000000000504",
+      ["music", "vinyl"],
+      "sat",
+      baseVenues,
+    );
+    expect(musicMatch?.venueId).toBe("sv-vinyl-cafe");
+    expect(musicMatch?.venueCategory).toBe("vinyl_music_cafe");
+
+    // On Saturday the reading pair gets the $0 public library.
+    const readingSat = await runPair(
+      "00000000-0000-4000-8000-000000000505",
+      "00000000-0000-4000-8000-000000000506",
+      ["reading", "books"],
+      "sat",
+      baseVenues,
+    );
+    expect(readingSat?.venueId).toBe("sv-library-sun-closed");
+
+    // On Sunday the Sunday-closed library (`sun: null`) MUST be skipped.
+    const readingSunOnlyLib = await runPair(
+      "00000000-0000-4000-8000-000000000507",
+      "00000000-0000-4000-8000-000000000508",
+      ["reading", "books"],
+      "sun",
+      [baseVenues[1]!],
+    );
+    expect(readingSunOnlyLib).toBeUndefined();
+  });
 });

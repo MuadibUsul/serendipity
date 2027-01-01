@@ -920,6 +920,22 @@ const tips = {
     "Arrive five minutes early, pick a table away from the espresso bar, and listen for your cue.",
     "早到五分钟，选一张离咖啡机稍远的桌子，等对方走近开口。",
   ],
+  reply_library: [
+    "Meet in the public library lobby, atrium café, or courtyard—never the silent study stacks—and listen for your cue.",
+    "请在公共图书馆大厅、中庭咖啡区或庭院等候（避开静音自习区），等对方走近轻轻开口。",
+  ],
+  reply_vinyl: [
+    "Arrive a few minutes early near the daytime listening bar or record shelves and listen for your cue.",
+    "提前几分钟到黑胶架或日间听音区附近，留意对方走来发问。",
+  ],
+  reply_cinema: [
+    "Arrive five minutes early in the cinema lobby café or box-office courtyard and listen for your cue.",
+    "提前五分钟在影院大堂咖啡吧或售票厅外侧落座，等对方走来对暗号。",
+  ],
+  reply_garden: [
+    "Wait by the sunlit conservatory or garden café tables a few minutes early and listen for your cue.",
+    "提前几分钟在温室或植物园茶室的公共座位区等候，等对方走近开口。",
+  ],
   ask_bookstore: [
     "Linger near the front shelves, scan for someone waiting quietly, and ask with an easy smile.",
     "在进门书架旁稍作停留，留意安静落座的人，微笑着自然发问。",
@@ -935,6 +951,22 @@ const tips = {
   ask_cafe: [
     "Pause near the café counter, spot a solo table waiting calmly, and ask with a warm smile.",
     "在吧台旁稍停一下，留意独自安静等候的座位，微笑着开口提问。",
+  ],
+  ask_library: [
+    "Meet in the library lobby, atrium café, or courtyard (never silent stacks), spot someone waiting calmly, and ask softly.",
+    "在图书馆大厅、中庭咖啡区或庭院会合（不要去静音自习区），看到安静等候的人后轻声微笑发问。",
+  ],
+  ask_vinyl: [
+    "Pause beside the listening corner or featured vinyl display, look for a calm solo seat, and open with the line.",
+    "在听音角或黑胶展架旁稍停片刻，留意独自等候的座位，笑着说出暗号。",
+  ],
+  ask_cinema: [
+    "Scan the cinema lobby café seats near the poster wall and deliver the line like a quiet film cue.",
+    "在海报墙附近的影院大堂咖啡座扫视一圈，像电影开场那样轻松说出暗号。",
+  ],
+  ask_garden: [
+    "Stroll past the garden tea terrace, look for someone seated near the greenery, and ask with an easy smile.",
+    "沿着花园茶室露台慢慢走过，留意绿意旁等候的座位，微笑着自然提问。",
   ],
 } as const;
 
@@ -1012,13 +1044,21 @@ function fallbackDomainForVenue(
   voices: readonly (string | undefined)[],
 ): SpyDomain {
   if (voices.includes("deep")) {
-    return venue === "bookstore_cafe" ? "reading" : "philosophy";
+    return venue === "bookstore_cafe" || venue === "public_library" ? "reading" : "philosophy";
   }
-  if (voices.includes("playful") && venue !== "bookstore_cafe" && venue !== "museum_cafe") {
+  if (
+    voices.includes("playful") &&
+    venue !== "bookstore_cafe" &&
+    venue !== "public_library" &&
+    venue !== "museum_cafe" &&
+    venue !== "vinyl_music_cafe"
+  ) {
     return "cinema";
   }
-  if (venue === "bookstore_cafe") return "reading";
-  if (venue === "museum_cafe") return "art";
+  if (venue === "bookstore_cafe" || venue === "public_library") return "reading";
+  if (venue === "vinyl_music_cafe") return "music";
+  if (venue === "art_cinema_cafe") return "cinema";
+  if (venue === "museum_cafe" || venue === "botanical_garden_cafe") return "art";
   if (venue === "hotel_lounge") return "classic";
   return "coffee";
 }
@@ -1032,11 +1072,19 @@ function energyScore(style: string | undefined): number {
 function tipForRole(venue: SafeVenueCategory, role: "ask" | "reply"): keyof typeof tips {
   if (role === "reply") {
     if (venue === "bookstore_cafe") return "reply_bookstore";
+    if (venue === "public_library") return "reply_library";
+    if (venue === "vinyl_music_cafe") return "reply_vinyl";
+    if (venue === "art_cinema_cafe") return "reply_cinema";
+    if (venue === "botanical_garden_cafe") return "reply_garden";
     if (venue === "museum_cafe") return "reply_museum";
     if (venue === "hotel_lounge") return "reply_lounge";
     return "reply_cafe";
   }
   if (venue === "bookstore_cafe") return "ask_bookstore";
+  if (venue === "public_library") return "ask_library";
+  if (venue === "vinyl_music_cafe") return "ask_vinyl";
+  if (venue === "art_cinema_cafe") return "ask_cinema";
+  if (venue === "botanical_garden_cafe") return "ask_garden";
   if (venue === "museum_cafe") return "ask_museum";
   if (venue === "hotel_lounge") return "ask_lounge";
   return "ask_cafe";
@@ -1098,19 +1146,22 @@ export function planMeeting(
   domain ??= fallbackDomainForVenue(venue, voices);
 
   const sharedMusic = matchedDomains.has("music");
-  const thread = sharedMusic
-    ? "song"
-    : venue === "bookstore_cafe"
-      ? "pages"
-      : venue === "museum_cafe"
-        ? "detail"
-        : voices.includes("story_listener")
-          ? "place"
-          : voices.includes("deep")
-            ? "pause"
-            : voices.includes("playful")
-              ? "joy"
-              : "detail";
+  const thread =
+    sharedMusic || venue === "vinyl_music_cafe"
+      ? "song"
+      : venue === "bookstore_cafe" || venue === "public_library"
+        ? "pages"
+        : venue === "museum_cafe" || venue === "art_cinema_cafe"
+          ? "detail"
+          : venue === "botanical_garden_cafe"
+            ? "place"
+            : voices.includes("story_listener")
+              ? "place"
+              : voices.includes("deep")
+                ? "pause"
+                : voices.includes("playful")
+                  ? "joy"
+                  : "detail";
 
   const initiator: Party = energyScore(b.style) > energyScore(a.style) ? "B" : "A";
   const roleA: "ask" | "reply" = initiator === "A" ? "ask" : "reply";

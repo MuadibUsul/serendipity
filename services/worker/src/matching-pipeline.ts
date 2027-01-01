@@ -71,6 +71,8 @@ export interface MatchableVenue extends DietaryOffer {
   readonly isPublicSpace?: boolean | undefined;
   readonly safeStartMinute?: number | undefined;
   readonly safeEndMinute?: number | undefined;
+  readonly culturalTags?: readonly string[] | undefined;
+  readonly safeHoursByDay?: Readonly<Record<string, readonly [number, number] | null>> | undefined;
 }
 
 export interface MatchablePerson {
@@ -160,7 +162,14 @@ const DEFAULT_FALLBACK_COMMUTE_MINUTES = 25;
 // Approximate corridor coordinates (km along Caltrain Peninsula/South Bay & SF neighborhoods)
 // used strictly inside venue ranking (`fairVenues`) so home_area never leaves the server.
 const BAY_AREA_CORRIDOR_KM: Readonly<
-  Record<string, { readonly corridor: "sv" | "sf"; readonly x: number; readonly y: number }>
+  Record<
+    string,
+    {
+      readonly corridor: "sv" | "sf" | "nyc" | "sea" | "bos" | "la" | "tor" | "van";
+      readonly x: number;
+      readonly y: number;
+    }
+  >
 > = {
   // Silicon Valley / Peninsula -> South Bay corridor (`US_SV`)
   redwood_city: { corridor: "sv", x: -8, y: 0 },
@@ -182,8 +191,10 @@ const BAY_AREA_CORRIDOR_KM: Readonly<
   marina: { corridor: "sf", x: -1.8, y: 3.2 },
   russian_hill: { corridor: "sf", x: -0.4, y: 2.8 },
   north_beach: { corridor: "sf", x: 0.8, y: 2.9 },
+  civic_center: { corridor: "sf", x: 0.2, y: 0.2 },
   richmond: { corridor: "sf", x: -4.8, y: 0.8 },
   inner_richmond: { corridor: "sf", x: -4.2, y: 0.8 },
+  golden_gate_park: { corridor: "sf", x: -4.5, y: -0.2 },
   haight: { corridor: "sf", x: -2.5, y: -0.4 },
   haight_ashbury: { corridor: "sf", x: -2.5, y: -0.4 },
   hayes_valley: { corridor: "sf", x: -0.6, y: -0.2 },
@@ -191,6 +202,40 @@ const BAY_AREA_CORRIDOR_KM: Readonly<
   yerba_buena: { corridor: "sf", x: 1.2, y: 0.5 },
   mission: { corridor: "sf", x: -0.3, y: -2.2 },
   valencia: { corridor: "sf", x: -0.5, y: -2.2 },
+  // New York City (`US_NYC`)
+  midtown: { corridor: "nyc", x: 0, y: 4.2 },
+  union_square: { corridor: "nyc", x: -0.4, y: 1.8 },
+  greenwich_village: { corridor: "nyc", x: -1.1, y: 1.2 },
+  soho: { corridor: "nyc", x: -0.9, y: 0.2 },
+  lower_east_side: { corridor: "nyc", x: 0.5, y: -0.4 },
+  gowanus: { corridor: "nyc", x: 1.2, y: -4.8 },
+  prospect_heights: { corridor: "nyc", x: 2.5, y: -5.4 },
+  crown_heights: { corridor: "nyc", x: 3.1, y: -5.9 },
+  // Seattle (`US_SEA`)
+  downtown_seattle: { corridor: "sea", x: 0, y: 0 },
+  capitol_hill: { corridor: "sea", x: 1.6, y: 1.1 },
+  lower_queen_anne: { corridor: "sea", x: -2.1, y: 1.9 },
+  // Boston & Cambridge (`US_BOS`)
+  copley_square: { corridor: "bos", x: 0, y: 0 },
+  back_bay: { corridor: "bos", x: -0.6, y: 0.1 },
+  fenway: { corridor: "bos", x: -1.8, y: -1.2 },
+  brookline: { corridor: "bos", x: -3.9, y: -0.9 },
+  harvard_square: { corridor: "bos", x: -3.5, y: 3.2 },
+  // Los Angeles (`US_LA`)
+  downtown_la: { corridor: "la", x: 0, y: 0 },
+  eagle_rock: { corridor: "la", x: 4.5, y: 9.8 },
+  pasadena: { corridor: "la", x: 11.2, y: 11.5 },
+  westwood: { corridor: "la", x: -17.5, y: 2.1 },
+  // Toronto (`CA_TOR`)
+  entertainment_district: { corridor: "tor", x: 0, y: 0 },
+  trinity_bellwoods: { corridor: "tor", x: -1.9, y: 0.3 },
+  yorkville: { corridor: "tor", x: 0.4, y: 2.9 },
+  summerhill: { corridor: "tor", x: 0.1, y: 4.1 },
+  // Vancouver (`CA_VAN`)
+  downtown_vancouver: { corridor: "van", x: 0, y: 0 },
+  yaletown: { corridor: "van", x: -0.6, y: -0.6 },
+  chinatown: { corridor: "van", x: 1.4, y: -0.2 },
+  shaughnessy: { corridor: "van", x: -1.2, y: -4.5 },
 };
 
 function normalizeBayAreaPlace(raw: string | null | undefined): string | null {
@@ -214,11 +259,40 @@ function normalizeBayAreaPlace(raw: string | null | undefined): string | null {
   if (key.includes("north_beach")) return "north_beach";
   if (key.includes("russian_hill")) return "russian_hill";
   if (key.includes("marina")) return "marina";
+  if (key.includes("civic_center")) return "civic_center";
   if (key.includes("hayes")) return "hayes_valley";
   if (key.includes("soma") || key.includes("sfmoma")) return "soma";
   if (key.includes("mission") || key.includes("valencia")) return "mission";
   if (key.includes("haight")) return "haight";
-  if (key.includes("richmond")) return "inner_richmond";
+  if (key.includes("richmond") || key.includes("golden_gate")) return "inner_richmond";
+  if (key.includes("soho")) return "soho";
+  if (key.includes("midtown")) return "midtown";
+  if (key.includes("union_sq")) return "union_square";
+  if (key.includes("village")) return "greenwich_village";
+  if (key.includes("lower_east") || key.includes("les")) return "lower_east_side";
+  if (key.includes("gowanus")) return "gowanus";
+  if (key.includes("prospect")) return "prospect_heights";
+  if (key.includes("crown_heights")) return "crown_heights";
+  if (key.includes("capitol_hill")) return "capitol_hill";
+  if (key.includes("queen_anne")) return "lower_queen_anne";
+  if (key.includes("seattle")) return "downtown_seattle";
+  if (key.includes("harvard")) return "harvard_square";
+  if (key.includes("copley")) return "copley_square";
+  if (key.includes("back_bay")) return "back_bay";
+  if (key.includes("fenway")) return "fenway";
+  if (key.includes("brookline")) return "brookline";
+  if (key.includes("pasadena")) return "pasadena";
+  if (key.includes("eagle_rock")) return "eagle_rock";
+  if (key.includes("westwood")) return "westwood";
+  if (key.includes("downtown_la") || key.includes("dtla")) return "downtown_la";
+  if (key.includes("trinity") || key.includes("bellwoods")) return "trinity_bellwoods";
+  if (key.includes("yorkville")) return "yorkville";
+  if (key.includes("summerhill")) return "summerhill";
+  if (key.includes("entertainment")) return "entertainment_district";
+  if (key.includes("yaletown")) return "yaletown";
+  if (key.includes("chinatown")) return "chinatown";
+  if (key.includes("shaughnessy")) return "shaughnessy";
+  if (key.includes("vancouver")) return "downtown_vancouver";
   return null;
 }
 
@@ -234,7 +308,7 @@ export function estimateBayAreaCommuteMinutes(
   if (from === undefined || to === undefined) return DEFAULT_FALLBACK_COMMUTE_MINUTES;
   if (from.corridor !== to.corridor) return 55;
   const distKm = Math.hypot(from.x - to.x, from.y - to.y);
-  const minutesPerKm = from.corridor === "sf" ? 3.2 : 1.45;
+  const minutesPerKm = from.corridor === "sv" || from.corridor === "la" ? 1.45 : 3.2;
   return Math.max(6, Math.round(7 + distKm * minutesPerKm));
 }
 
@@ -521,6 +595,10 @@ const VENUE_CATEGORY_ZH: Readonly<Record<SafeVenueCategory, string>> = {
   bookstore_cafe: "认证书店公共空间",
   museum_cafe: "认证美术馆公共咖啡厅",
   hotel_lounge: "认证星级酒店公共大堂吧",
+  public_library: "认证公共图书馆中庭/咖啡区",
+  vinyl_music_cafe: "认证黑胶音乐咖啡馆",
+  art_cinema_cafe: "认证艺术影院大堂咖啡吧",
+  botanical_garden_cafe: "认证植物园温室茶室",
 };
 
 const VENUE_CATEGORY_EN: Readonly<Record<SafeVenueCategory, string>> = {
@@ -528,6 +606,10 @@ const VENUE_CATEGORY_EN: Readonly<Record<SafeVenueCategory, string>> = {
   bookstore_cafe: "verified public bookstore café",
   museum_cafe: "verified museum public café",
   hotel_lounge: "verified hotel public lounge",
+  public_library: "verified public library atrium",
+  vinyl_music_cafe: "verified vinyl listening café",
+  art_cinema_cafe: "verified art-house cinema café",
+  botanical_garden_cafe: "verified botanical garden tea room",
 };
 
 /**
@@ -629,13 +711,69 @@ function intersectVenueSafeHours(
   }[],
   venue: MatchableVenue,
 ) {
-  const vStart = Math.max(SAFE_DATE_START_MIN, venue.safeStartMinute ?? SAFE_DATE_START_MIN);
-  const vEnd = Math.min(SAFE_DATE_END_MAX_MIN, venue.safeEndMinute ?? SAFE_DATE_END_MAX_MIN);
+  const defaultStart = Math.max(SAFE_DATE_START_MIN, venue.safeStartMinute ?? SAFE_DATE_START_MIN);
+  const defaultEnd = Math.min(SAFE_DATE_END_MAX_MIN, venue.safeEndMinute ?? SAFE_DATE_END_MAX_MIN);
   return windows.flatMap((w) => {
+    const dayEntry = venue.safeHoursByDay?.[w.day];
+    if (dayEntry === null) return [];
+    const vStart =
+      dayEntry !== undefined ? Math.max(SAFE_DATE_START_MIN, dayEntry[0]) : defaultStart;
+    const vEnd =
+      dayEntry !== undefined ? Math.min(SAFE_DATE_END_MAX_MIN, dayEntry[1]) : defaultEnd;
     const from = Math.max(w.from, vStart);
     const to = Math.min(w.to, vEnd);
     return from < to ? [{ day: w.day, from, to }] : [];
   });
+}
+
+function venueCulturalAffinity(
+  venue: MatchableVenue,
+  sharedDomains: readonly SpyDomain[],
+  a: MatchablePerson,
+  b: MatchablePerson,
+): number {
+  const cat = venue.category ?? "public_cafe";
+  const tags = new Set((venue.culturalTags ?? []).map((t) => t.trim().toLowerCase()));
+  let score = 0;
+
+  for (const domain of sharedDomains) {
+    if (domain === "cinema" && cat === "art_cinema_cafe") score += 5;
+    if (domain === "music" && cat === "vinyl_music_cafe") score += 5;
+    if (
+      (domain === "reading" || domain === "philosophy" || domain === "scifi_tech") &&
+      (cat === "public_library" || cat === "bookstore_cafe")
+    ) {
+      score += 5;
+    }
+    if (domain === "art" && (cat === "museum_cafe" || cat === "botanical_garden_cafe")) {
+      score += 5;
+    }
+    if ((domain === "hiking" || domain === "travel") && cat === "botanical_garden_cafe") {
+      score += 4;
+    }
+    if (domain === "coffee" && cat === "public_cafe") score += 3;
+
+    if (tags.has(domain)) score += 2;
+    if (domain === "cinema" && tags.has("film")) score += 1;
+    if (domain === "music" && (tags.has("vinyl") || tags.has("jazz"))) score += 1;
+    if (domain === "reading" && tags.has("books")) score += 1;
+  }
+
+  const energyA = a.facts.get("self.social_energy")?.value;
+  const energyB = b.facts.get("self.social_energy")?.value;
+  const calmPair =
+    energyA === "calm_intimate" ||
+    energyB === "calm_intimate" ||
+    a.facts.get("self.conversation_depth")?.value === "deep_philosophical" ||
+    b.facts.get("self.conversation_depth")?.value === "deep_philosophical";
+  if (
+    calmPair &&
+    (cat === "public_library" || cat === "bookstore_cafe" || cat === "museum_cafe" || tags.has("quiet_talk"))
+  ) {
+    score += 1;
+  }
+
+  return score;
 }
 
 function commuteSignatureOf(
@@ -828,6 +966,7 @@ export async function runMatchingCycle(
         };
       }
 
+      const sharedDomains = deriveSharedSpyDomains(a, b);
       const rankedVenues = fairVenues(accommodating, a.traveller, b.traveller, fit, estimate);
       const eligibleVenues = rankedVenues.filter(
         (venue) =>
@@ -837,15 +976,36 @@ export async function runMatchingCycle(
             dateLengthMinutes,
           ) !== null,
       );
-      const chosenVenue = eligibleVenues[0];
-      if (chosenVenue === undefined) continue;
+      const firstEligible = eligibleVenues[0];
+      if (firstEligible === undefined) continue;
 
-      const bestCommute = commuteSignatureOf(chosenVenue, a.traveller, b.traveller, estimate);
-      const topTiedVenues = eligibleVenues.filter((venue) => {
-        const sig = commuteSignatureOf(venue, a.traveller, b.traveller, estimate);
-        return sig.maxLeg === bestCommute.maxLeg && sig.totalLeg === bestCommute.totalLeg;
-      });
-      const sharedDomains = deriveSharedSpyDomains(a, b);
+      const fairestCommute = commuteSignatureOf(firstEligible, a.traveller, b.traveller, estimate);
+      const fairCandidateBand = eligibleVenues.filter(
+        (venue) => commuteSignatureOf(venue, a.traveller, b.traveller, estimate).maxLeg <= fairestCommute.maxLeg + 10,
+      );
+      const scoredCandidates = fairCandidateBand
+        .map((venue) => ({
+          venue,
+          affinity: venueCulturalAffinity(venue, sharedDomains, a, b),
+          commute: commuteSignatureOf(venue, a.traveller, b.traveller, estimate),
+        }))
+        .sort(
+          (x, y) =>
+            y.affinity - x.affinity ||
+            x.commute.maxLeg - y.commute.maxLeg ||
+            x.commute.totalLeg - y.commute.totalLeg,
+        );
+      const topChoice = scoredCandidates[0];
+      if (topChoice === undefined) continue;
+      const chosenVenue = topChoice.venue;
+      const topTiedVenues = scoredCandidates
+        .filter(
+          (c) =>
+            c.affinity === topChoice.affinity &&
+            c.commute.maxLeg === topChoice.commute.maxLeg &&
+            c.commute.totalLeg === topChoice.commute.totalLeg,
+        )
+        .map((c) => c.venue);
 
       edgeByKey.set(keyOf(a.candidate.id, b.candidate.id), {
         a,
@@ -1418,13 +1578,16 @@ export function pgMatchingStore(
         amount_minor: number;
         currency: string;
         accommodates: string[] | null;
+        cultural_tags: string[] | null;
+        safe_hours_by_day: Record<string, readonly [number, number] | null> | null;
       }>(
         `SELECT id, name, region, category, neighborhood, is_public_space,
-                safe_start_minute, safe_end_minute, amount_minor, currency, accommodates
+                safe_start_minute, safe_end_minute, amount_minor, currency, accommodates,
+                cultural_tags, safe_hours_by_day
          FROM app.venues
          WHERE status = 'active' AND is_public_space = true
          ORDER BY created_at ASC
-         LIMIT 100`,
+         LIMIT 250`,
       );
       return rows.map((row) => {
         const isZhRegion = /^(GZ|SH|BJ|SZ|HZ|CD)_/.test(row.region);
@@ -1439,9 +1602,15 @@ export function pgMatchingStore(
           isPublicSpace: row.is_public_space,
           safeStartMinute: row.safe_start_minute,
           safeEndMinute: row.safe_end_minute,
-          amountMinor: row.amount_minor || (resolvedCurrency === "CNY" ? 8_800 : 1_800),
+          amountMinor:
+            row.amount_minor ?? (resolvedCurrency === "CNY" ? 8_800 : 1_800),
           currency: resolvedCurrency,
           accommodates: parseDietaryArray(row.accommodates),
+          culturalTags: Array.isArray(row.cultural_tags) ? row.cultural_tags : [],
+          safeHoursByDay:
+            row.safe_hours_by_day !== null && typeof row.safe_hours_by_day === "object"
+              ? row.safe_hours_by_day
+              : undefined,
         };
       });
     },

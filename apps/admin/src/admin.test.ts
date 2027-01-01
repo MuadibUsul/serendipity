@@ -223,7 +223,16 @@ describe("apps/admin domain parity, double-action gates & CSV export hardening",
     for (const ticket of initial.safety) {
       expect(validReports.has(ticket.status)).toBe(true);
     }
-    expect(SUPPORTED_REGIONS).toEqual(["US_SV", "US_SF", "US_NYC", "CA_TOR"]);
+    expect(SUPPORTED_REGIONS).toEqual([
+      "US_SV",
+      "US_SF",
+      "US_NYC",
+      "US_SEA",
+      "US_BOS",
+      "US_LA",
+      "CA_TOR",
+      "CA_VAN",
+    ]);
     for (const aura of CURATED_PERSONAL_AURAS) {
       expect(formatAuraLabel(aura)).toBeTruthy();
     }

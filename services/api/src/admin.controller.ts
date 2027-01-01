@@ -26,7 +26,7 @@ import type {
   AdminVenueView,
 } from "@serendipity/db/admin";
 import type { PushNotifier } from "@serendipity/db/push";
-import { isSafeVenueCategory } from "@serendipity/invitations";
+import { SAFE_VENUE_CATEGORIES, isSafeVenueCategory } from "@serendipity/invitations";
 import type { PaymentProvider } from "@serendipity/payments";
 import type { FastifyRequest } from "fastify";
 
@@ -435,7 +435,7 @@ export class AdminController {
     if (!isSafeVenueCategory(rawCategory)) {
       throw new ApiError(
         "invalid_request",
-        "category must be one of: public_cafe, bookstore_cafe, museum_cafe, hotel_lounge.",
+        `category must be one of: ${SAFE_VENUE_CATEGORIES.join(", ")}.`,
       );
     }
 

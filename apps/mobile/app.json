@@ -3,7 +3,7 @@
     "name": "Serendip",
     "slug": "serendip",
     "scheme": "serendip",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "icon": "./assets/icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
@@ -15,7 +15,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "app.serendip.ios",
-      "buildNumber": "1",
+      "buildNumber": "2",
       "infoPlist": {
         "CFBundleDevelopmentRegion": "en",
         "CFBundleDisplayName": "Serendip",
@@ -47,7 +47,7 @@
     },
     "android": {
       "package": "app.serendip.android",
-      "versionCode": 1,
+      "versionCode": 2,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#faf8f5"

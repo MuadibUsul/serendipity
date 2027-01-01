@@ -116,4 +116,27 @@ describe("Cultural Spy-Craft Call-and-Response Canon", () => {
     expect(aZh?.phrase).toBe(`${aZh?.call ?? ""} — ${aZh?.reply ?? ""}`);
     expect(meetingFor(dateId, "PAYMENT_PENDING", "A", legacyStoredJson, false)).toBeUndefined();
   });
+
+  it("supports all 4 new cultural venue categories with topic-matched spy domains and safe-zone tips", () => {
+    const dateId = "00000001-3333-4333-8333-444444444444";
+    const libPlan = planMeeting("public_library", {}, {});
+    expect(libPlan.domain).toBe("reading");
+    expect(libPlan.thread).toBe("pages");
+    const libAsk = meetingFor(dateId, "CONFIRMED", "A", libPlan, false);
+    const libReply = meetingFor(dateId, "CONFIRMED", "B", libPlan, false);
+    expect(libAsk?.tip.toLowerCase()).toContain("lobby");
+    expect(libReply?.tip.toLowerCase()).toContain("atrium");
+
+    const vinylPlan = planMeeting("vinyl_music_cafe", {}, {});
+    expect(vinylPlan.domain).toBe("music");
+    expect(vinylPlan.thread).toBe("song");
+
+    const cinemaPlan = planMeeting("art_cinema_cafe", {}, {});
+    expect(cinemaPlan.domain).toBe("cinema");
+    expect(cinemaPlan.thread).toBe("detail");
+
+    const gardenPlan = planMeeting("botanical_garden_cafe", {}, {});
+    expect(gardenPlan.domain).toBe("art");
+    expect(gardenPlan.thread).toBe("place");
+  });
 });

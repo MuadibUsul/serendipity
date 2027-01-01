@@ -1525,6 +1525,12 @@ export function pgAdminRepository(pool: TransactionPool & Queryable): AdminRepos
       };
       ensureCorridor("US_SV");
       ensureCorridor("US_SF");
+      ensureCorridor("US_NYC");
+      ensureCorridor("US_SEA");
+      ensureCorridor("US_BOS");
+      ensureCorridor("US_LA");
+      ensureCorridor("CA_TOR");
+      ensureCorridor("CA_VAN");
       for (const u of allUsersList) {
         if (u.region === null) continue;
         const entry = ensureCorridor(u.region);
