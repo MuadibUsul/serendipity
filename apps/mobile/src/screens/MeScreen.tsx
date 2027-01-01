@@ -16,11 +16,10 @@ import { ActionRow, Group, Row, Screen } from "../ui/Screen";
 import { SwitchRow } from "../ui/SwitchRow";
 import { useTheme } from "../ui/theme";
 import type { ThemeMode } from "../ui/theme";
-import { DeckSheet, PrivacySheet, ReportsSheet, ResumeSheet, VerifySheet } from "./MeSheets";
+import { PrivacySheet, ReportsSheet, ResumeSheet, VerifySheet } from "./MeSheets";
 import { ProfileSheet } from "./ProfileSheet";
 
-export type SettingsSubSheet =
-  "verify" | "profile" | "byoAi" | "deck" | "privacy" | "resume" | "reports";
+export type SettingsSubSheet = "verify" | "profile" | "byoAi" | "privacy" | "resume" | "reports";
 
 const THEME_MODES: readonly ThemeMode[] = ["system", "light", "dark"];
 
@@ -149,14 +148,6 @@ export function MeScreen({
             }}
           />
         ) : null}
-        {interactive ? (
-          <ActionRow
-            label={ME_PAGE.deckSettings}
-            onPress={() => {
-              openTarget("deck");
-            }}
-          />
-        ) : null}
         {interactive && me.matchingPaused ? (
           <ActionRow
             label={ME_PAGE.resumeAction}
@@ -266,14 +257,6 @@ export function MeScreen({
             }}
             onApproved={() => {
               onRefresh?.();
-            }}
-          />
-          <DeckSheet
-            visible={localSheet === "deck"}
-            api={api}
-            session={session}
-            onClose={() => {
-              setLocalSheet(null);
             }}
           />
           <PrivacySheet

@@ -34,7 +34,7 @@ import { FeedbackSheet } from "./FeedbackSheet";
 import { InterviewSheet } from "./InterviewSheet";
 import { MeScreen } from "./MeScreen";
 import type { SettingsSubSheet } from "./MeScreen";
-import { DeckSheet, PrivacySheet, ReportsSheet, ResumeSheet, VerifySheet } from "./MeSheets";
+import { PrivacySheet, ReportsSheet, ResumeSheet, VerifySheet } from "./MeSheets";
 import { ProfileSheet } from "./ProfileSheet";
 import { RelationshipDetailScreen } from "./RelationshipDetailScreen";
 import type { DetailTab } from "./RelationshipDetailScreen";
@@ -1175,15 +1175,6 @@ export function LivingCardScreen({
           }
         }}
         onVerified={onRefresh}
-      />
-
-      <DeckSheet
-        visible={effectiveModal.kind === "sub" && effectiveModal.sheet === "deck"}
-        api={api}
-        session={session}
-        onClose={() => {
-          setModal({ kind: "settings" });
-        }}
       />
 
       <PrivacySheet

@@ -572,7 +572,7 @@ describe("Bootstrap AI Connect & End-to-End Editorial USD Date Journey", () => {
     ).toBeTruthy();
   });
 
-  it("supports direct double-blind Phone/Instagram contact swap, notes, and daily card flip from the Mutual Connection Card", async () => {
+  it("supports direct double-blind Phone/Instagram contact swap and notes from the Mutual Connection Card without legacy Daily card UI", async () => {
     renderApp({ mock: { state: "in_relationship" }, notifications: "granted" });
     await signIn();
     await screen.findByText("Maya");
@@ -580,6 +580,7 @@ describe("Bootstrap AI Connect & End-to-End Editorial USD Date Journey", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: new RegExp(LIVING_CARD.connectionSwapCta) }),
     );
+    expect(screen.queryByRole("button", { name: RELATIONSHIPS_PAGE.tabCards })).toBeNull();
     fireEvent.click(await screen.findByRole("button", { name: "Instagram" }));
     const contactInput = await screen.findByRole("textbox", {
       name: RELATIONSHIPS_PAGE.contactValueLabel,
@@ -594,11 +595,6 @@ describe("Bootstrap AI Connect & End-to-End Editorial USD Date Journey", () => {
     fireEvent.change(msgField, { target: { value: "Want to revisit that SoHo bookshop?" } });
     fireEvent.click(screen.getByRole("button", { name: RELATIONSHIPS_PAGE.send }));
     await screen.findByText("Want to revisit that SoHo bookshop?");
-
-    fireEvent.click(screen.getByRole("button", { name: RELATIONSHIPS_PAGE.tabCards }));
-    const flipCards = await screen.findAllByRole("button", { name: /Flip a / });
-    if (flipCards[0] !== undefined) fireEvent.click(flipCards[0]);
-    await screen.findByText(RELATIONSHIPS_PAGE.cardsSeenTitle);
   });
 
   it("keeps check-in pass available in CHECKIN_PARTIAL and refuses missing check-in codes", async () => {

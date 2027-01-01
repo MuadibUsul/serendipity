@@ -2,21 +2,13 @@ import { RADIUS, SPACE } from "@serendipity/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 
-import type {
-  Api,
-  ChatMessageItem,
-  ContactKind,
-  ContactSwapView,
-  Relationship,
-  RevealDeckView,
-} from "../api/types";
-import { COMMON, ME_PAGE, RELATIONSHIPS_PAGE } from "../copy";
+import type { Api, ChatMessageItem, ContactKind, ContactSwapView, Relationship } from "../api/types";
+import { COMMON, RELATIONSHIPS_PAGE } from "../copy";
 import type { Session } from "../shell/state";
 import { AppText } from "../ui/AppText";
 import { Badge } from "../ui/Badge";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
-import { CardFlip } from "../ui/CardFlip";
 import { Chip } from "../ui/Chip";
 import { Glass } from "../ui/Glass";
 import { HeaderBar } from "../ui/HeaderBar";
@@ -26,7 +18,7 @@ import { useMaterials } from "../ui/theme";
 import { useBackHandler } from "../ui/useBackHandler";
 import { ReportSheet } from "./ReportSheet";
 
-export type DetailTab = "chat" | "cards" | "contact";
+export type DetailTab = "chat" | "contact";
 
 type ContactPresetId = "wechat" | "phone" | "instagram" | "other";
 
@@ -42,10 +34,6 @@ const CONTACT_KIND_LABELS: Readonly<Record<ContactKind, string>> = {
   wechat: "WeChat",
   other: "Social / Other",
 };
-
-function categoryTitle(category: string): string {
-  return ME_PAGE.cardCategories.find((c) => c.id === category)?.label ?? category;
-}
 
 export function RelationshipDetailScreen({
   relationship,
@@ -68,7 +56,6 @@ export function RelationshipDetailScreen({
   const [tab, setTab] = useState<DetailTab>(initialTab);
   const [messages, setMessages] = useState<readonly ChatMessageItem[]>([]);
   const [draft, setDraft] = useState("");
-  const [deck, setDeck] = useState<RevealDeckView | null>(null);
   const [contact, setContact] = useState<ContactSwapView | null>(null);
   const [contactPreset, setContactPreset] = useState<ContactPresetId>("phone");
   const [contactValue, setContactValue] = useState("");
@@ -85,12 +72,11 @@ export function RelationshipDetailScreen({
   });
 
   const loadAll = useCallback(async () => {
-    const [msgs, cards, swap] = await Promise.all([
+    const [msgs, swap] = await Promise.all([
       api.listMessages?.(session, relationship.id) ?? Promise.resolve([]),
-      api.getCards?.(session, relationship.id) ?? Promise.resolve(null),
       api.getContact?.(session, relationship.id) ?? Promise.resolve(null),
     ]);
-    return { msgs, cards, swap };
+    return { msgs, swap };
   }, [api, relationship.id, session]);
 
   useEffect(() => {
@@ -98,10 +84,9 @@ export function RelationshipDetailScreen({
     const run = async () => {
       setLoading(true);
       try {
-        const { msgs, cards, swap } = await loadAll();
+        const { msgs, swap } = await loadAll();
         if (!active) return;
         setMessages(msgs);
-        setDeck(cards);
         setContact(swap);
         setError(null);
       } catch {
@@ -128,24 +113,6 @@ export function RelationshipDetailScreen({
       setDraft("");
     } catch {
       setError("Couldn't send note. Please try again.");
-    } finally {
-      lockRef.current = false;
-      setBusy(false);
-    }
-  };
-
-  const flip = async (category: string) => {
-    if (lockRef.current || busy || api.flipCard === undefined) return;
-    lockRef.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      await api.flipCard(session, relationship.id, category);
-      if (api.getCards !== undefined) {
-        setDeck(await api.getCards(session, relationship.id));
-      }
-    } catch {
-      setError("Couldn't flip card right now. Please try again.");
     } finally {
       lockRef.current = false;
       setBusy(false);
@@ -252,13 +219,6 @@ export function RelationshipDetailScreen({
           }}
         />
         <Chip
-          label={RELATIONSHIPS_PAGE.tabCards}
-          selected={tab === "cards"}
-          onPress={() => {
-            setTab("cards");
-          }}
-        />
-        <Chip
           label={RELATIONSHIPS_PAGE.tabContact}
           selected={tab === "contact"}
           onPress={() => {
@@ -320,55 +280,6 @@ export function RelationshipDetailScreen({
               void send();
             }}
           />
-        </View>
-      ) : null}
-
-      {tab === "cards" ? (
-        <View style={{ gap: SPACE.md }}>
-          {deck === null ? null : deck.status === "no_consent" ? (
-            <Banner
-              message="Both of you need Daily Card Reveal enabled in Privacy & data to flip cards."
-              tone="info"
-            />
-          ) : deck.status === "closed" ? (
-            <Banner
-              message="This connection is closed; card reveals are unavailable."
-              tone="info"
-            />
-          ) : (
-            <>
-              {deck.faceDown.map((pile) => (
-                <CardFlip
-                  key={pile.category}
-                  categoryLabel={categoryTitle(pile.category)}
-                  remaining={pile.remaining}
-                  flipped={false}
-                  disabled={busy || !deck.canFlip || pile.remaining <= 0}
-                  onPress={() => {
-                    void flip(pile.category);
-                  }}
-                />
-              ))}
-              {deck.faceDown.length === 0 ? (
-                <Banner message={RELATIONSHIPS_PAGE.cardsNoneLeft} tone="info" />
-              ) : null}
-              {deck.seen.length > 0 ? (
-                <View style={{ gap: SPACE.sm, marginTop: SPACE.sm }}>
-                  <AppText variant="footnote" color="textSecondary" heading>
-                    {RELATIONSHIPS_PAGE.cardsSeenTitle}
-                  </AppText>
-                  {deck.seen.map((card, idx) => (
-                    <CardFlip
-                      key={`${card.category}-${String(idx)}`}
-                      categoryLabel={categoryTitle(card.category)}
-                      itemLabel={card.item}
-                      flipped
-                    />
-                  ))}
-                </View>
-              ) : null}
-            </>
-          )}
         </View>
       ) : null}
 
