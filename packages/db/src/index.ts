@@ -178,3 +178,16 @@ export type {
   ProductTelemetryRepository,
   StoredProductEvent,
 } from "./telemetry.js";
+export {
+  WAITLIST_PLATFORMS,
+  inMemoryWaitlistRepository,
+  pgWaitlistRepository,
+} from "./waitlist.js";
+export type {
+  WaitlistEntry,
+  WaitlistJoinInput,
+  WaitlistJoinResult,
+  WaitlistPlatform,
+  WaitlistRepository,
+  WaitlistSummary,
+} from "./waitlist.js";

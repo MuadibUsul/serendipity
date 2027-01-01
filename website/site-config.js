@@ -7,6 +7,7 @@
 window.SERENDIP_SITE = Object.freeze({
   iosUrl: "",
   androidUrl: "",
+  apiUrl: "https://api.meetserendip.com",
   supportEmail: "support@meetserendip.com",
   privacyEmail: "privacy@meetserendip.com",
 });

@@ -48,6 +48,7 @@ import { pgRelationshipRepository } from "@serendipity/db/relationships";
 import { pgRevealRepository } from "@serendipity/db/reveal";
 import { pgSafetyRepository } from "@serendipity/db/safety";
 import { pgProductTelemetryRepository } from "@serendipity/db/telemetry";
+import { pgWaitlistRepository } from "@serendipity/db/waitlist";
 import {
   createFakeIdentityProvider,
   createHttpIdentityProvider,
@@ -336,6 +337,7 @@ async function main(): Promise<void> {
     auth,
     push,
     telemetry,
+    waitlist: pgWaitlistRepository(pool),
     corsOrigins,
     rateLimit: { max: settings.rateLimitMax, windowMs: settings.rateLimitWindowMs },
     bodyLimit: settings.bodyLimitBytes,

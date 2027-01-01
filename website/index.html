@@ -133,8 +133,8 @@
           <div class="launch-note">
             <span class="pulse-dot" aria-hidden="true"></span
             ><span
-              >16 Palo Alto, Mountain View &amp; SF bookshops and cafés · 10:00–21:30 safe
-              hours</span
+              >60+ cultural venues across Silicon Valley, SF &amp; 6 North America cities ·
+              10:00–21:30 safe hours</span
             >
           </div>
         </div>
@@ -569,6 +569,51 @@
               Phased Silicon Valley &amp; San Francisco release in progress. Store buttons activate
               automatically as regional listings go live.
             </p>
+            <form
+              id="waitlist-form"
+              class="waitlist-form"
+              aria-label="Join Founding Saturday and iOS early access"
+              novalidate
+            >
+              <p class="waitlist-heading">
+                iPhone or Bay Area Founding Saturday? Leave your email—we'll send your invite the
+                moment seats open.
+              </p>
+              <div class="waitlist-grid">
+                <label class="sr-only" for="waitlist-email">Email address</label>
+                <input
+                  id="waitlist-email"
+                  name="email"
+                  type="email"
+                  autocomplete="email"
+                  inputmode="email"
+                  placeholder="you@example.com"
+                  required
+                />
+                <label class="sr-only" for="waitlist-platform">Platform</label>
+                <select id="waitlist-platform" name="platform" aria-label="Platform">
+                  <option value="ios">iPhone (TestFlight / iOS)</option>
+                  <option value="android">Android (Google Play)</option>
+                  <option value="both">Both iOS &amp; Android</option>
+                </select>
+                <label class="sr-only" for="waitlist-region">City</label>
+                <select id="waitlist-region" name="region" aria-label="City">
+                  <option value="US_SV">Silicon Valley</option>
+                  <option value="US_SF">San Francisco</option>
+                  <option value="US_NYC">New York City</option>
+                  <option value="US_SEA">Seattle</option>
+                  <option value="US_BOS">Boston &amp; Cambridge</option>
+                  <option value="US_LA">Los Angeles</option>
+                  <option value="CA_TOR">Toronto</option>
+                  <option value="CA_VAN">Vancouver</option>
+                  <option value="OTHER">Other city</option>
+                </select>
+                <button id="waitlist-submit" class="waitlist-submit" type="submit">
+                  Join waitlist <span aria-hidden="true">→</span>
+                </button>
+              </div>
+              <p id="waitlist-status" class="waitlist-status" role="status" aria-live="polite"></p>
+            </form>
             <a class="build-link" href="./support.html"
               >Questions, safety help, or bookshop &amp; café partnerships? Visit Support
               <span aria-hidden="true">→</span></a
@@ -625,10 +670,11 @@
               <span aria-hidden="true" class="faq-plus">+</span>
             </summary>
             <div class="faq-answer">
-              Exclusively at 16 vetted public bookshops, museum cafés, and specialty roasters across
-              Silicon Valley (Palo Alto, Menlo Park, Stanford, Mountain View, Los Altos, Cupertino,
-              Sunnyvale) and San Francisco (SoMa, Hayes Valley, Mission, North Beach, Inner
-              Richmond, Haight), strictly within <strong>10:00–21:30</strong> local hours.
+              Exclusively at 60+ vetted public cultural venues—independent bookshops, public
+              library atriums, art-house cinema cafés, vinyl listening cafés, museum cafés, and
+              botanical garden tea rooms—across Silicon Valley, San Francisco, New York, Seattle,
+              Boston, Los Angeles, Toronto, and Vancouver, strictly within
+              <strong>10:00–21:30</strong> local hours.
             </div>
           </details>
           <details>

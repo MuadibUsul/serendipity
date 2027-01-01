@@ -116,6 +116,10 @@
     "./test-invitations": {
       "types": "./src/test-invitations.ts",
       "default": "./src/test-invitations.ts"
+    },
+    "./waitlist": {
+      "types": "./src/waitlist.ts",
+      "default": "./src/waitlist.ts"
     }
   },
   "scripts": {

@@ -26,6 +26,7 @@ import type {
   AdminVenueView,
 } from "@serendipity/db/admin";
 import type { PushNotifier } from "@serendipity/db/push";
+import type { WaitlistRepository } from "@serendipity/db/waitlist";
 import { SAFE_VENUE_CATEGORIES, isSafeVenueCategory } from "@serendipity/invitations";
 import type { PaymentProvider } from "@serendipity/payments";
 import type { FastifyRequest } from "fastify";
@@ -47,6 +48,7 @@ import {
   PAYMENT_PROVIDER,
   PUSH_NOTIFIER,
   READINESS,
+  WAITLIST_REPO,
 } from "./tokens.js";
 import { traceOf } from "./tracing.js";
 
@@ -191,6 +193,7 @@ export class AdminController {
     @Inject(PAYMENT_PROVIDER) private readonly paymentProvider: PaymentProvider,
     @Inject(PUSH_NOTIFIER) private readonly push: PushNotifier,
     @Inject(CLOCK) private readonly clock: () => Date,
+    @Inject(WAITLIST_REPO) private readonly waitlist: WaitlistRepository,
   ) {}
 
   private async authorize(
@@ -693,6 +696,29 @@ export class AdminController {
         object_type: ev.objectType,
         object_id: ev.objectId,
         metadata: ev.metadata,
+      })),
+    };
+  }
+
+  @Get("waitlist")
+  @Header("cache-control", "no-store")
+  async getWaitlist(@Req() request: FastifyRequest, @Query("limit") rawLimit?: string) {
+    await this.authorize(request);
+    const limit = parseOptionalLimit(rawLimit);
+    const view = await this.waitlist.summary(limit);
+    return {
+      total: view.total,
+      by_platform: view.byPlatform,
+      by_region: view.byRegion,
+      by_source: view.bySource,
+      recent: view.recent.map((r) => ({
+        id: r.id,
+        email: r.email,
+        platform: r.platform,
+        region: r.region,
+        referral_source: r.referralSource,
+        created_at: r.createdAt.toISOString(),
+        updated_at: r.updatedAt.toISOString(),
       })),
     };
   }

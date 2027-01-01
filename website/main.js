@@ -137,6 +137,81 @@
   const year = document.getElementById("copyright-year");
   if (year) year.textContent = String(new Date().getFullYear());
 
+  // Cold-start Founding Saturday & iOS Waitlist submission (with ?ref= channel attribution)
+  const waitlistForm = document.getElementById("waitlist-form");
+  if (waitlistForm instanceof HTMLFormElement) {
+    const emailInput = document.getElementById("waitlist-email");
+    const platformSelect = document.getElementById("waitlist-platform");
+    const regionSelect = document.getElementById("waitlist-region");
+    const submitBtn = document.getElementById("waitlist-submit");
+    const statusEl = document.getElementById("waitlist-status");
+    const rawRef = new URLSearchParams(window.location.search).get("ref") || "direct";
+    const safeRef = /^[a-z0-9_-]{1,40}$/i.test(rawRef.trim())
+      ? rawRef.trim().toLowerCase()
+      : "direct";
+    const apiBase =
+      typeof config.apiUrl === "string" && config.apiUrl.startsWith("https://")
+        ? config.apiUrl.replace(/\/+$/, "")
+        : "https://api.meetserendip.com";
+
+    const setStatus = (msg, isError) => {
+      if (!statusEl) return;
+      statusEl.textContent = msg;
+      statusEl.classList.toggle("is-error", Boolean(isError));
+    };
+
+    waitlistForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!(emailInput instanceof HTMLInputElement)) return;
+      const email = emailInput.value.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+        setStatus("Please enter a valid email address.", true);
+        emailInput.focus();
+        return;
+      }
+      const platform =
+        platformSelect instanceof HTMLSelectElement ? platformSelect.value : "ios";
+      const region =
+        regionSelect instanceof HTMLSelectElement ? regionSelect.value : "US_SV";
+
+      if (submitBtn instanceof HTMLButtonElement) submitBtn.disabled = true;
+      setStatus("Saving your spot…", false);
+      try {
+        const res = await fetch(`${apiBase}/v1/waitlist`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email,
+            platform,
+            region,
+            referral_source: safeRef,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setStatus(
+            typeof data.detail === "string"
+              ? data.detail
+              : "Could not save right now. Please try again in a moment.",
+            true,
+          );
+          return;
+        }
+        emailInput.value = "";
+        setStatus(
+          data.status === "updated"
+            ? "You're already on the list—preferences updated. See you at Founding Saturday!"
+            : "You're in! We'll email your invite as soon as your city's Founding Saturday opens.",
+          false,
+        );
+      } catch {
+        setStatus("Network error—please check your connection and try again.", true);
+      } finally {
+        if (submitBtn instanceof HTMLButtonElement) submitBtn.disabled = false;
+      }
+    });
+  }
+
   const items = [...document.querySelectorAll(".reveal")];
   if (
     "IntersectionObserver" in window &&

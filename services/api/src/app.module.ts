@@ -25,6 +25,8 @@ import { inMemoryAgentMemoryRepository } from "@serendipity/db/memory";
 import { createNoopPushNotifier } from "@serendipity/db/push";
 import { noopProductTelemetryRepository } from "@serendipity/db/telemetry";
 import type { ProductTelemetryRepository } from "@serendipity/db/telemetry";
+import { inMemoryWaitlistRepository } from "@serendipity/db/waitlist";
+import type { WaitlistRepository } from "@serendipity/db/waitlist";
 import type { FakeIdentityProvider, IdentityService } from "@serendipity/identity";
 import type { PaymentProvider, SandboxPaymentProvider } from "@serendipity/payments";
 import type { PrivacyService } from "@serendipity/privacy";
@@ -53,6 +55,7 @@ import { ProfileController } from "./profile.controller.js";
 import type { Readiness } from "./readiness.js";
 import { RelationshipsController } from "./relationships.controller.js";
 import { SafetyController } from "./safety.controller.js";
+import { WaitlistController } from "./waitlist.controller.js";
 import {
   ACCOUNT,
   ADMIN_CALLERS,
@@ -88,6 +91,7 @@ import {
   REVEAL,
   SAFETY,
   TELEMETRY,
+  WAITLIST_REPO,
 } from "./tokens.js";
 
 /** The signed-in person's endpoints and what they need: invitations (ser-p04-02), pause and resume (ser-p05-04). */
@@ -167,6 +171,7 @@ export interface AppModuleDeps {
   readonly admin?: AdminDeps;
   readonly push?: PushNotifier;
   readonly telemetry?: ProductTelemetryRepository | undefined;
+  readonly waitlist?: WaitlistRepository | undefined;
 }
 
 function fallbackPaymentProvider(): PaymentProvider {
@@ -202,6 +207,7 @@ export class AppModule {
       deps.invitations?.clock ?? commercial?.clock ?? admin?.clock ?? (() => new Date());
     const consentsValue = commercial?.profile?.consents ?? commercial?.privacy?.consents;
     const telemetryValue = deps.telemetry ?? noopProductTelemetryRepository();
+    const waitlistValue = deps.waitlist ?? inMemoryWaitlistRepository();
     const pushValue =
       deps.push ??
       createNoopPushNotifier({
@@ -235,6 +241,7 @@ export class AppModule {
       module: AppModule,
       controllers: [
         HealthController,
+        WaitlistController,
         ...(deps.invitations === undefined ? [] : [InvitationsController]),
         ...(deps.invitations?.account === undefined ? [] : [AccountController]),
         ...(deps.invitations?.feedback === undefined ? [] : [FeedbackController]),
@@ -257,6 +264,7 @@ export class AppModule {
         { provide: LOGGER, useValue: deps.logger },
         { provide: PUSH_NOTIFIER, useValue: pushValue },
         { provide: TELEMETRY, useValue: telemetryValue },
+        { provide: WAITLIST_REPO, useValue: waitlistValue },
         { provide: CLOCK, useValue: clockValue },
         ...(deps.auth === undefined ? [] : [{ provide: AUTH, useValue: deps.auth }]),
         ...(callersValue === undefined ? [] : [{ provide: CALLERS, useValue: callersValue }]),

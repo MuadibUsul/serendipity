@@ -12,6 +12,7 @@ import { DEPLOYED } from "@serendipity/config";
 import type { Environment } from "@serendipity/config";
 import type { PushNotifier } from "@serendipity/db/push";
 import type { ProductTelemetryRepository } from "@serendipity/db/telemetry";
+import type { WaitlistRepository } from "@serendipity/db/waitlist";
 import { redactText } from "@serendipity/redact";
 import type { FastifyRequest } from "fastify";
 
@@ -78,6 +79,7 @@ export interface ApiOptions {
   readonly admin?: AdminDeps;
   readonly push?: PushNotifier;
   readonly telemetry?: ProductTelemetryRepository | undefined;
+  readonly waitlist?: WaitlistRepository | undefined;
   readonly corsOrigins?: readonly string[];
   readonly rateLimit?: RateLimitOptions;
   readonly bodyLimit?: number;
@@ -184,6 +186,7 @@ export async function createApi({
   admin,
   push,
   telemetry,
+  waitlist,
   corsOrigins = [],
   rateLimit = { max: 300, windowMs: 60_000 },
   bodyLimit = DEFAULT_BODY_LIMIT_BYTES,
@@ -566,6 +569,7 @@ export async function createApi({
       ...(admin === undefined ? {} : { admin }),
       ...(push === undefined ? {} : { push }),
       ...(telemetry === undefined ? {} : { telemetry }),
+      ...(waitlist === undefined ? {} : { waitlist }),
     }),
     adapter,
     { logger: new NestLogger(logger), abortOnError: false, rawBody: true },

@@ -34,3 +34,4 @@ export const PUSH_NOTIFIER = Symbol("PushNotifier");
 export const AGENT_MEMORY = Symbol("AgentMemory");
 export const AGENT_ONBOARDING = Symbol("AgentOnboarding");
 export const TELEMETRY = Symbol("Telemetry");
+export const WAITLIST_REPO = Symbol("WaitlistRepo");
