@@ -1,6 +1,6 @@
 import { createLocalInterviewProvider } from "@serendipity/ai-adapters";
 import { DEV_CODE, createAuthService, createFakeSms, createHasher } from "@serendipity/auth";
-import type { AuthRepository } from "@serendipity/auth";
+import type { AuthRepository, AuthService } from "@serendipity/auth";
 import type {
   ConsentAdminRepository,
   ConsentScopeStatus,
@@ -736,6 +736,98 @@ describe("AgentController (/v1/agent/*)", () => {
     } finally {
       await nodeA.app.close();
       await nodeB.app.close();
+    }
+  });
+
+  it("supports a reusable env-configured review demo claim code and re-provisions if deleted", async () => {
+    const logs = captureLogs();
+    const stack = buildInMemoryAgentTestStack();
+    const origIssueDirect = stack.auth.issueDirectSession?.bind(stack.auth);
+    let blockUserId: string | null = null;
+    const wrappedAuth: AuthService = {
+      ...stack.auth,
+      issueDirectSession: async (options) => {
+        if (options?.userId !== undefined && options.userId === blockUserId) {
+          return { ok: false, problem: "account_closed" };
+        }
+        if (origIssueDirect === undefined) {
+          throw new Error("issueDirectSession expected in test stack");
+        }
+        return await origIssueDirect(options);
+      },
+    };
+
+    const running = await createApi({
+      env: "test",
+      logger: logs.logger,
+      readiness: fixedReadiness(READY),
+      auth: wrappedAuth,
+      commercial: {
+        env: "test",
+        callers: stack.callers,
+        clock: stack.clock,
+        home: stack.home,
+        profile: {
+          repository: stack.profiles,
+          interviews: stack.interviews,
+          ai: createLocalInterviewProvider(),
+          consents: stack.consents,
+          memory: stack.memory,
+          reviewDemoClaimCode: "PLAY27",
+        },
+      },
+    });
+
+    try {
+      const first = await running.app.inject({
+        method: "POST",
+        url: "/v1/agent/claim",
+        payload: { claim_code: "PLAY27" },
+      });
+      expect(first.statusCode).toBe(200);
+      const firstSession = first.json<{ user_id: string; access_token: string }>();
+      expect(firstSession.access_token).toMatch(/^sa_/);
+
+      // Re-using with lowercase + hyphen returns the same demo account with fresh tokens.
+      const second = await running.app.inject({
+        method: "POST",
+        url: "/v1/agent/claim",
+        payload: { claim_code: "pla-y27" },
+      });
+      expect(second.statusCode).toBe(200);
+      const secondSession = second.json<{ user_id: string; access_token: string }>();
+      expect(secondSession.user_id).toBe(firstSession.user_id);
+      expect(secondSession.access_token).toMatch(/^sa_/);
+
+      // Home endpoint works immediately with the demo session token.
+      const home = await running.app.inject({
+        method: "GET",
+        url: "/v1/home",
+        headers: { authorization: `Bearer ${secondSession.access_token}` },
+      });
+      expect(home.statusCode).toBe(200);
+
+      // If the cached demo user becomes unavailable (e.g. deleted), a fresh one is auto-provisioned.
+      blockUserId = firstSession.user_id;
+      const reprovisioned = await running.app.inject({
+        method: "POST",
+        url: "/v1/agent/claim",
+        payload: { claim_code: "PLAY27" },
+      });
+      expect(reprovisioned.statusCode).toBe(200);
+      const reprovisionedSession = reprovisioned.json<{ user_id: string; access_token: string }>();
+      expect(reprovisionedSession.user_id).not.toBe(firstSession.user_id);
+
+      // Non-matching codes still fail with 400 invalid_code.
+      const wrong = await running.app.inject({
+        method: "POST",
+        url: "/v1/agent/claim",
+        payload: { claim_code: "ZZZZ99" },
+      });
+      expect(wrong.statusCode).toBe(400);
+      expect(wrong.json<{ code?: string }>().code).toBe("invalid_code");
+    } finally {
+      await running.app.close();
     }
   });
 });

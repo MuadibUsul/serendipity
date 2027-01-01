@@ -268,4 +268,19 @@ describe("AUTH_SECRET", () => {
       });
     }
   });
+
+  it("parses and validates APP_REVIEW_DEMO_CLAIM_CODE", () => {
+    const omitted = loadApiSettings(DEV);
+    expect(omitted.ok && omitted.settings.appReviewDemoClaimCode).toBeNull();
+
+    const normalized = loadApiSettings({ ...DEV, APP_REVIEW_DEMO_CLAIM_CODE: " play-27 " });
+    expect(normalized.ok && normalized.settings.appReviewDemoClaimCode).toBe("PLAY27");
+
+    expect(problemsOf({ ...DEV, APP_REVIEW_DEMO_CLAIM_CODE: "TOO-LONG" })).toEqual([
+      "APP_REVIEW_DEMO_CLAIM_CODE",
+    ]);
+    expect(problemsOf({ ...DEV, APP_REVIEW_DEMO_CLAIM_CODE: "AB12!" })).toEqual([
+      "APP_REVIEW_DEMO_CLAIM_CODE",
+    ]);
+  });
 });

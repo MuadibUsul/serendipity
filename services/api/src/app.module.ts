@@ -119,6 +119,7 @@ export interface CommercialDeps {
     readonly consents: ConsentAdminRepository;
     readonly memory?: AgentMemoryRepository | undefined;
     readonly codes?: AgentOnboardingCodeRepository | undefined;
+    readonly reviewDemoClaimCode?: string | null | undefined;
   };
   readonly identity?: {
     readonly service: IdentityService;
@@ -223,6 +224,7 @@ export class AppModule {
             consents: commercial.profile.consents,
             memory: memoryValue,
             codes: commercial.profile.codes,
+            reviewDemoClaimCode: commercial.profile.reviewDemoClaimCode ?? null,
             home: commercial.home,
             devIdentity: commercial.identity,
             clock: clockValue,

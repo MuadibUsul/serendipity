@@ -1,4 +1,4 @@
-import { createHash, randomInt, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 
 import {
   extractFactsFromText,
@@ -628,6 +628,43 @@ interface CachedAgentToken {
   readonly expiresAtMs: number;
 }
 
+const REVIEW_DEMO_PROFILE = {
+  city: "US_SV",
+  gender: "woman",
+  seeking: ["man"],
+  birth_year: 1996,
+  goal: "long_term",
+  availability: [
+    { day: "sat", from: "14:00", to: "18:00" },
+    { day: "sun", from: "14:00", to: "17:00" },
+  ],
+  budget: 3500,
+  currency: "USD",
+  interests: ["specialty coffee", "independent bookshops", "design", "hiking"],
+  communication: "warm_storyteller",
+  social_energy: "calm_intimate",
+  attachment_style: "secure_anchor",
+  conflict_repair: "talk_now",
+  conversation_depth: "warm_storyteller",
+} as const;
+
+const REVIEW_DEMO_SUBTEXT = [
+  {
+    axis: "intellectual_curiosity",
+    observation:
+      "Gravitates toward independent bookshops, design exhibitions, and unhurried afternoon conversations.",
+    signalWeight: 0.72,
+    confidence: 0.85,
+  },
+  {
+    axis: "emotional_warmth",
+    observation:
+      "Values steady presence, warm humor, and thoughtful listening over fast small talk.",
+    signalWeight: 0.68,
+    confidence: 0.82,
+  },
+] as const;
+
 export interface AgentOnboardingDeps {
   readonly env?: Environment | undefined;
   readonly auth: AuthService | null;
@@ -635,6 +672,7 @@ export interface AgentOnboardingDeps {
   readonly consents: ConsentAdminRepository;
   readonly memory: AgentMemoryRepository;
   readonly codes?: AgentOnboardingCodeRepository | undefined;
+  readonly reviewDemoClaimCode?: string | null | undefined;
   readonly home?: HomeRepository | undefined;
   readonly devIdentity?:
     | {
@@ -647,11 +685,52 @@ export interface AgentOnboardingDeps {
 
 export class AgentOnboardingService {
   private readonly codes: AgentOnboardingCodeRepository;
+  private readonly reviewDemoClaimCode: string | null;
+  private reviewDemoUserId: string | null = null;
   private readonly agentTokens = new Map<string, CachedAgentToken>();
   private readonly agentNameByUser = new Map<string, string>();
 
   constructor(private readonly deps: AgentOnboardingDeps) {
     this.codes = deps.codes ?? inMemoryAgentOnboardingCodeRepository();
+    this.reviewDemoClaimCode = normalizeShortCode(deps.reviewDemoClaimCode ?? null);
+  }
+
+  private matchesReviewDemoClaimCode(code: string): boolean {
+    if (this.reviewDemoClaimCode === null) return false;
+    const expected = Buffer.from(this.reviewDemoClaimCode, "utf8");
+    const actual = Buffer.from(code, "utf8");
+    if (expected.length !== actual.length) return false;
+    return timingSafeEqual(expected, actual);
+  }
+
+  private async mintReviewDemoSession(now: Date): Promise<SessionBody> {
+    if (this.reviewDemoUserId !== null) {
+      try {
+        const res = await this.mintUserSession({
+          existingUserId: this.reviewDemoUserId,
+          now,
+        });
+        return res.session;
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.code !== "forbidden") {
+          throw error;
+        }
+        this.reviewDemoUserId = null;
+      }
+    }
+
+    const { userId, session } = await this.mintUserSession({ now });
+    await this.activateProfileAndMemory({
+      userId,
+      agentName: "google-play-review-demo",
+      rawProfile: REVIEW_DEMO_PROFILE,
+      rawSubtext: REVIEW_DEMO_SUBTEXT,
+      rawAesthetic: "warm_linen",
+      fillRequiredDefaults: true,
+      now,
+    });
+    this.reviewDemoUserId = userId;
+    return session;
   }
 
   private async mintUserSession(options: {
@@ -1045,7 +1124,11 @@ export class AgentOnboardingService {
     if (code === null) {
       throw new ApiError("invalid_code", "Enter a valid 6-character claim code.");
     }
-    const session = await this.codes.consumeClaimCode(code, this.deps.clock());
+    const now = this.deps.clock();
+    if (this.matchesReviewDemoClaimCode(code)) {
+      return await this.mintReviewDemoSession(now);
+    }
+    const session = await this.codes.consumeClaimCode(code, now);
     if (session === null) {
       throw new ApiError("invalid_code", "The claim code is wrong or has expired.");
     }

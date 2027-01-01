@@ -64,6 +64,7 @@ export interface ApiSettings {
   readonly trustProxy: boolean | string;
   readonly adminUserIds: readonly string[];
   readonly adminOperatorTokens: readonly string[];
+  readonly appReviewDemoClaimCode: string | null;
   readonly providers: ExternalProvidersConfig;
 }
 
@@ -458,6 +459,25 @@ function parseAdminOperatorTokens(
   return valid;
 }
 
+function parseReviewDemoClaimCode(
+  raw: string | undefined,
+  problems: ConfigProblem[],
+): string | null {
+  if (raw === undefined || raw.trim() === "") return null;
+  const cleaned = raw
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, "");
+  if (!/^[A-Z0-9]{6}$/.test(cleaned)) {
+    problems.push({
+      variable: "APP_REVIEW_DEMO_CLAIM_CODE",
+      message: "must be a 6-character alphanumeric code",
+    });
+    return null;
+  }
+  return cleaned;
+}
+
 /** Reads and checks every setting, collecting all problems, the shared configuration's included. */
 export function loadApiSettings(source: Source): ApiSettingsResult {
   const loaded = loadConfig(source);
@@ -522,6 +542,10 @@ export function loadApiSettings(source: Source): ApiSettingsResult {
     source["ADMIN_OPERATOR_TOKENS"],
     problems,
   );
+  const appReviewDemoClaimCode = parseReviewDemoClaimCode(
+    source["APP_REVIEW_DEMO_CLAIM_CODE"],
+    problems,
+  );
 
   const providers: ExternalProvidersConfig = {
     sms: parseSmsConfig(env, source, problems),
@@ -566,6 +590,7 @@ export function loadApiSettings(source: Source): ApiSettingsResult {
       trustProxy,
       adminUserIds,
       adminOperatorTokens,
+      appReviewDemoClaimCode,
       providers,
     },
   };

@@ -371,6 +371,7 @@ async function main(): Promise<void> {
         consents,
         memory: pgAgentMemoryRepository(pool),
         codes: pgAgentOnboardingCodeRepository(pool),
+        reviewDemoClaimCode: settings.appReviewDemoClaimCode,
       },
       identity: {
         service: identityService,
